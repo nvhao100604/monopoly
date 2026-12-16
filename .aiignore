@@ -1,0 +1,67 @@
+# .aiignore - Chặn AI quét các thư mục không cần thiết
+
+# Dependency directories (Rất nặng, bắt buộc phải chặn)
+node_modules/
+jspm_packages/
+.pnpm-store/
+.yarn/
+
+# Build and Output directories (Cả BE và FE)
+dist/
+build/
+out/
+.next/
+.nuxt/
+bin/
+obj/
+*.egg-info/
+
+# Package manager files (Không cần AI đọc cấu trúc file khóa)
+package-lock.json
+yarn.lock
+pnpm-lock.yaml
+bun.lockb
+
+# Logs and runtime files
+*.log
+logs/
+*.pid
+*.seed
+*.pid.lock
+
+# Environment and Secrets (Bảo mật, tuyệt đối không cho AI đọc)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.cert
+*.pfx
+
+# IDEs and Editors settings
+.vscode/
+.idea/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.swp
+
+# Media and Visuals (AI CLI không đọc được ảnh/video/mockup)
+*.png
+*.jpg
+*.jpeg
+*.gif
+*.svg
+*.ico
+*.mp4
+*.pdf
+.docs/ui-mockups/
+
+# OS/System files
+.DS_Store
+Thumbs.db
+
+# Test coverage results
+coverage/
+*.lcov

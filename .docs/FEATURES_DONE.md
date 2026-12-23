@@ -29,6 +29,13 @@
 
 ## Bug Fixes & UX Polishing (Hotfixes)
 - [x] Fix lỗi "Vừa trả tiền tô xong lại được đi tiếp" (Race-condition giữa Client Turn State và Backend Turn State).
+- [x] **Fix lỗi logic di chuyển lùi (thẻ Cơ Hội/Khí Vận), `passedGo` và thẻ `GO_TO_JAIL` (`action.service.ts` + `game.gateway.ts` + `Board3DPiecesLayer.tsx`)**:
+  - Backend bổ sung rõ `isMoveBack`, `passedGo` và `isGoToJail` vào `ApplyCardEffectResult` và payload `PLAYER_MOVED`. Thẻ `MOVE_BY` lùi qua GO (vd `2 -> 39`) trả `isMoveBack=true, passedGo=false`; thẻ tiến qua GO trả `passedGo=true`.
+  - Frontend `Board3DPiecesLayer.tsx` truyền `isMoveBack` vào `path1` khi `isCardEffect === true` (thay vì luôn đi tiến 37 ô), và kiểm tra `data.isGoToJail` / `chanceCard.action` / `communityChestCard.action` để thẻ bắt Vào Tù nhảy thẳng về ô `10`. Added 3 unit tests in `action.service.spec.ts` (59/59 pass).
+- [x] **Fix 2 bug hệ thống Đấu giá (Auction) (`action.service.ts` + `game.gateway.ts` + `socket.service.ts` + `PhaserGame.tsx`)**:
+  - Guard trong `startAuction`: nếu ô đất đã có chủ (`ownerId !== null`) → không mở đấu giá, chuyển thẳng về `WAITING_ROLL` với `nextTurnId`. Frontend `handleSkipProperty` cũng guard `currentPropertyOwnerId !== null` → gọi `commitTurn()`.
+  - Lọc bỏ người vừa từ chối mua (`playerId` gửi kèm trong `DECLINE_PROPERTY`, fallback `boardState.currentTurnId`) khỏi `activeBidders`; xử lý đủ `activeBidders.length === 0` (chuyển lượt ngay không mở đấu giá) và `activeBidders.length === 1` trong `placeBid` (ra giá hợp lệ trúng đấu giá luôn, emit `AUCTION_ENDED` + `TURN_ENDED`). Bổ sung 5 unit tests trong `action.service.spec.ts` (**64/64 pass**).
+- [x] **Tối ưu độ trễ `ROLL_DICE` & dọn log `[DIAG-TEMP]` (`turn.service.ts` + `prisma.service.ts`)**: Gộp 3 query đọc độc lập (`player.findUnique`, `boardState.findUnique`, `player.findMany`) và 2 query ghi độc lập (`player.update`, `boardState.update`) bằng `Promise.all` trong `TurnService.rollAndMove` để cắt giảm network RTT tới Neon Postgres; gỡ toàn bộ log `[DIAG-TEMP]` trong `TurnService` và `PrismaService`. Verified **64/64 unit tests pass** & ESLint 0 lỗi.
 - [x] Gỡ bỏ độ trễ (delay) sau khi tung xúc xắc và di chuyển cờ để sự kiện xuất hiện tức thời.
 - [x] Tự động hiển thị chi tiết khu đất và chớp đỏ đúng số tiền phạt khi người chơi vào ô phải đóng tiền tô.
 - [x] Thêm thông báo Toast khi thế chấp thành công và đồng bộ lại tiền tức thời trên giao diện.
@@ -37,6 +44,15 @@
 - [x] **Fix lỗi vách chân đế 3D bị dựng ngược lên mặt trên bàn cờ (`globals.css`)**: Sửa chính xác hình học 3D cho 4 vách chân đế hòn đảo (`.diorama-wall-top`, `.diorama-wall-left`, `.diorama-wall-bottom`, `.diorama-wall-right`), gập toàn bộ 4 vách xuôi xuống chiều âm `-Z` bên dưới bàn cờ, giúp bàn cờ là một khối 3D Diorama hoàn chỉnh lơ lửng trên không trung. Pass 100% `pnpm run lint` & `pnpm run build`.
 - [x] **Fix Dứt Điểm Lỗi Che Khuất Nội Dung Bàn Cờ Phaser & Tối Ưu Tương Phản Ô Đất Trắng**: Đã gỡ bỏ hoàn toàn thẻ `.diorama-grass-lip` che phủ canvas, đưa 40 ô đất, chữ MONOPOLY, thanh màu và quân cờ hiển thị 100% rõ ràng; nâng cấp nền ô đất sang màu trắng tinh (`0xffffff`) tương phản cao. Verified 100% `pnpm run lint` & `pnpm run build`.
 - [x] **Consolidated CSS Fix & Polish — Diorama Island Pedestal (`globals.css` + `PhaserGame.tsx`)**: Gỡ bỏ lớp overlay `.diorama-grass-lip` đè canvas, thay bằng `.diorama-grass-lip-frame` (khung viền rỗng 5px), khôi phục 100% Phaser WebGL canvas; tinh chỉnh Rim Light (`box-shadow`) và Ambient Occlusion theo đúng trục toạ độ (Top/Bottom theo Y, Left/Right theo X); giữ nguyên thiết kế texture tinh tế ban đầu (`--soil-grain` fractal noise mịn đan xen dải mảng tầng địa chất tự nhiên và SVG fissure nứt đá riêng biệt 4 vách). Pass 100% ESLint & 56/56 unit tests.
+- [x] **Nâng cấp Tactile Boardgame UI, Phaser 2x Supersampling, Zoom & Fix Dice Double Animation (`apps/monopoly_fe`)**:
+  - Nâng cấp khối đảo 3D (`globals.css`), mặt bàn cờ/quân cờ độ phân giải 2x `1600x1600` (`config.ts`, `MainScene.ts`), bổ sung zoom chuột + thanh Orbit & Zoom + cột HUD bên phải thống nhất chống đè (`PhaserGame.tsx`).
+  - Sửa lỗi xén cạnh trái trên `PlayerScoreboard.tsx` và sửa triệt để lỗi hiện 2 animation khi tung xúc xắc (`PhaserGame.tsx` + `Dice3DModal.tsx`).
+  - Chuyển font tiếng Việt sang `Baloo 2` + `Be Vietnam Pro` (`layout.tsx`, `globals.css`), đồng bộ hệ nút bấm & bề mặt Tactile Boardgame (`.bg-panel-tactile`, `.bg-modal-tactile`, `.bg-inset-well`, `.bg-input-tactile`, `.bg-toast-tactile`) trên toàn bộ HUD, Toast và Modals (`PlayerScoreboard`, `AuctionModal`, `Dice3DModal`, `VoteEndGameModal`, `GameOverModal`, `PhaserGame`). Pass 100% ESLint & `next build`.
+- [x] **Nâng cấp Nhà 3D mái tam giác & Nhân vật 3D tự xoay hướng đi (`globals.css` + `Board3DPiecesLayer.tsx`)**: Thêm mái dốc tam giác (`.house-roof-slope`, `.house-gable`), tường kem có cửa chính/cửa sổ (`.house-front-facade`, `.house-door`, `.house-window-front`, `.house-wall-window`), tách mặt tiền không bị trùng cửa sổ nền; nhân vật 3D tự xoay mượt theo hướng di chuyển (`getDefaultFacing`, `getDirectionAngle`, `getShortestRotation`, `facingAngles`). Pass 100% ESLint & `next build`.
+- [x] **Hiệu ứng tờ đô la có cánh `+$200` khi qua ô GO & Fix dứt điểm bug desync vị trí quân cờ 3D giữa các client (`globals.css` + `Board3DPiecesLayer.tsx` + `PhaserGame.tsx`)**:
+  - Thêm `WingedDollarGoEffect` (tờ tiền xanh lá vỗ cánh + `+$200` + sao lấp lánh) bay trên ô GO khi đi đến/qua ô 0 theo chiều tiến.
+  - Fix desync vị trí giữa 2 client: luôn cập nhật `players[].position` ngay trong `handlePlayerMoved` (không phụ thuộc `pendingMoveDataRef`/`onAnimationDone`), chốt/huỷ ngay `Dice3DModal` cũ nếu có `PLAYER_MOVED` hoặc `TURN_ENDED` mới đến, thêm hàng đợi FIFO theo từng `playerId` trong `Board3DPiecesLayer` (chặn `useEffect([players])` ghi đè nhầm khi đang quay/xúc xắc), và xử lý tab nền (`document.hidden` + `visibilitychange`). Pass 100% ESLint & `next build`.
+- [x] **Khóa kích thước Main UI khớp 100% cửa sổ trình duyệt (`h-dvh w-screen overflow-hidden`)**: Sửa lỗi khối `.diorama-island-block` (`832px × 832px`) làm giãn `min-h-screen` vượt chiều cao cửa sổ trên màn hình laptop; chuyển `.diorama-perspective-scene` sang `position: absolute; inset: 0; overflow: hidden`, khóa `layout.tsx`, `game/page.tsx`, `PhaserGame.tsx`, `lobby/page.tsx` và `auth/page.tsx` gọn đúng khung cửa sổ mà không sinh thanh cuộn ngoài, đồng thời tinh chỉnh `boardScale` tự co theo khoảng trống thực tế giữa 2 cột HUD và thanh điều khiển dưới.
 
 ## DevOps & Deployment (Mới nhất)
 - [x] **Tách Kiến Trúc**: Hủy cấu trúc pnpm Workspace rườm rà, đưa Backend và Frontend thành 2 package Node.js hoàn toàn độc lập (Standalone) với `package-lock.json` riêng biệt.
@@ -67,6 +83,10 @@
   - `src/app/lobby/page.tsx`: Thêm `loadHistory` vào dependency array của `useEffect`.
   - `src/components/game/PlayerScoreboard.tsx`: Loại bỏ destructuring prop `sessionId` không sử dụng.
   - `src/components/game/PhaserGame.tsx`: Wrap `commitTurn` bằng `useCallback`, cập nhật dependency arrays cho `useEffect`, xóa các biến/hàm thừa (`proposerName`, `handleMortgageProperty`, `myPlayer`).
+- [x] **Rule cooldown chuộc đất (2 lần đổ xúc xắc) & chuẩn hóa công thức giá chuộc (`apps/monopoly_be` + `apps/monopoly_fe`)**:
+  - Prisma schema & migration `20261223095000_add_mortgage_cooldown_rolls`: thêm `Player.rollCount` và `Property.mortgagedAtRoll`.
+  - Backend (`turn.service.ts`, `property.service.ts`, `room.service.ts`, `game.gateway.ts`): tăng `rollCount` mỗi lần tung xúc xắc (reset về 0 khi `resetGame`), lưu `mortgagedAtRoll` khi thế chấp, chặn `unmortgageProperty` khi chưa đổ thêm ít nhất 2 lần, và sửa sai số dấu phẩy động `* 1.1` sang `Math.ceil((mortgageValue * 11) / 10)`.
+  - Frontend (`PhaserGame.tsx`): đồng bộ `rollCount`/`mortgagedAtRoll`, khóa nút `CHUỘC` và hiển thị `CHỜ X LẦN ĐỔ` ở cả kho tài sản lẫn Property Modal.
 
 ## Sprint 5: Production Deployment & Polish
 - [x] Giai đoạn 1: Deploy Backend (Railway/Render) & cấu hình CORS.

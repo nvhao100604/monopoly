@@ -53,4 +53,12 @@ Trong `apps/monopoly_fe/src/game/services/socket.service.ts`, fallback `apiUrl` 
 2. Tạo [board.constant.ts](file:///d:/Project/monopoly/apps/monopoly_fe/src/game/constants/board.constant.ts) ở Frontend và bổ sung fallback tự động tại `BootScene.ts`, `MainScene.ts` và `api.service.ts` khi `boardData` không tải được từ server.
 3. Thêm placeholder `apps/monopoly_fe/public/sw.js` để giải quyết triệt me log 404 Service Worker ở browser.
 
+## 7. `pg@9` DeprecationWarning khi dùng `Promise.all` bên trong Prisma interactive `$transaction`
+
+Khi gom các câu query bằng `Promise.all([tx.player.findUnique(...), tx.boardState.findUnique(...)])` bên trong `this.prisma.$transaction(async (tx) => ...)` với `@prisma/adapter-pg` + `node-postgres` (`pg`), runtime phát cảnh báo:
+`(node:...) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.`
+
+**Fix:** `apps/monopoly_be/src/game/services/turn.service.ts` — thay toàn bộ `Promise.all` trên `tx` bằng `await` tuần tự (chỉ chạy `tx.player.findMany` khi thực sự cần đổi lượt). **Nguyên tắc chung rút ra**: một interactive `$transaction` dùng chung duy nhất 1 kết nối `pg.Client`, giao thức Postgres chỉ chạy 1 query/kết nối tại một thời điểm — không bao giờ gọi `Promise.all` trên cùng một `tx`. Chỉ dùng `Promise.all` trên `this.prisma` (ngoài transaction, dùng pool nhiều kết nối).
+
+
 

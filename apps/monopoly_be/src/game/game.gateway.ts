@@ -16,6 +16,7 @@ import { ActionService } from './services/action.service';
 import { GameCard } from './constants/board.constant';
 import { WsThrottlerGuard } from './guards/ws-throttler.guard';
 import { LatencyLoggingInterceptor } from './guards/latency-logging.interceptor';
+import { corsOptions } from '../config/cors.config';
 
 /** Helper: lấy message string từ unknown error */
 function getErrorMessage(error: unknown): string {
@@ -26,9 +27,7 @@ function getErrorMessage(error: unknown): string {
 @UseGuards(WsThrottlerGuard)
 @UseInterceptors(LatencyLoggingInterceptor)
 @WebSocketGateway({
-  cors: {
-    origin: '*',
-  },
+  cors: corsOptions,
   namespace: '/game',
 })
 export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
@@ -123,6 +122,8 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
         jailTurns: result.player.jailTurns,
         rollCount: result.player.rollCount,
         forceStayInJail: result.forceStayInJail,
+        wentToJailByDoubles: result.wentToJailByDoubles,
+        isGoToJail: result.isGoToJail,
         needsUtilityRoll: result.needsUtilityRoll,
         utilityMultiplier: result.utilityMultiplier,
       });
@@ -155,6 +156,7 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
         multiplier: result.multiplier,
         ownerId: result.ownerId,
         newBalance: result.newBalance,
+        ownerNewBalance: result.ownerNewBalance,
       });
 
       return { status: 'success', event: 'ROLL_UTILITY' };
@@ -177,14 +179,20 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
         position,
       );
 
-      this.server.to(gameSessionId).emit('RENT_PAID', {
-        payerId: playerId,
-        ownerId: result.ownerId,
-        rentAmount: result.rentAmount,
-        payerNewBalance: result.payerNewBalance,
-        ownerNewBalance: result.ownerNewBalance,
-        nextTurnId: result.nextTurnId,
-      });
+      if (result.skipped) {
+        this.server.to(gameSessionId).emit('TURN_ENDED', {
+          nextTurnId: result.nextTurnId,
+        });
+      } else {
+        this.server.to(gameSessionId).emit('RENT_PAID', {
+          payerId: playerId,
+          ownerId: result.ownerId,
+          rentAmount: result.rentAmount,
+          payerNewBalance: result.payerNewBalance,
+          ownerNewBalance: result.ownerNewBalance,
+          nextTurnId: result.nextTurnId,
+        });
+      }
 
       return { status: 'success', event: 'PAY_RENT' };
     } catch (error: unknown) {
@@ -299,6 +307,7 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
       this.server.to(gameSessionId).emit('PLAYER_MOVED', {
         playerId: result.playerId,
         balance: result.balance,
+        updatedBalances: result.updatedBalances,
         newPosition: result.newPosition,
         naturalPosition: result.naturalPosition,
         passedGo: result.passedGo,

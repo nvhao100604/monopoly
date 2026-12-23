@@ -7,9 +7,16 @@ class SocketService {
   connect() {
     if (this.socket) return;
 
-    const apiUrl = process.env.NEXT_PUBLIC_SOCKET_URL || process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000';
+    const apiUrl = (
+      process.env.NEXT_PUBLIC_SOCKET_URL ||
+      process.env.NEXT_PUBLIC_API_URL ||
+      'http://localhost:3000'
+    ).replace(/\/+$/, '');
     this.socket = io(`${apiUrl}/game`, {
-      transports: ['websocket'],
+      transports: ['websocket', 'polling'],
+      extraHeaders: {
+        'ngrok-skip-browser-warning': 'true',
+      },
     });
 
     this.socket.on('connect', () => {

@@ -9,7 +9,12 @@ import { AuctionModal } from './AuctionModal';
 import { GameOverModal } from './GameOverModal';
 import { VoteEndGameModal } from './VoteEndGameModal';
 import { Dice3DModal } from './Dice3DModal';
+import { UtilityRollModal } from './UtilityRollModal';
 import { Board3DPiecesLayer } from './Board3DPiecesLayer';
+import { AnimatedBalance } from './AnimatedBalance';
+import { ActivityLogPanel, ActivityLogItem } from './ActivityLogPanel';
+import { FlyingCardModal } from './FlyingCardModal';
+import { resolveCardReaction } from '@/game/utils/cardReaction';
 import {
   Dices,
   Briefcase,
@@ -44,6 +49,7 @@ import {
   ZoomOut,
   Wrench,
   Clock,
+  X,
 } from 'lucide-react';
 
 export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { sessionId: string; playerId: string, role?: string }) {
@@ -55,6 +61,8 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
   useEffect(() => { boardDataRef.current = boardData; }, [boardData]);
   const [myProperties, setMyProperties] = useState<any[]>([]);
   const [isRolling, setIsRolling] = useState(false);
+  const [isPawnAnimating, setIsPawnAnimating] = useState(false);
+  const [goFlushSignal, setGoFlushSignal] = useState(0);
   const [players, setPlayers] = useState<any[]>([]);
   const [currentTurnId, setCurrentTurnId] = useState<string | null>(null);
 
@@ -65,20 +73,46 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
   const [currentPropertyDetails, setCurrentPropertyDetails] = useState<any>(null);
   const [showPropertyDetails, setShowPropertyDetails] = useState(false);
 
-  const [rentToast, setRentToast] = useState<{ amount: number } | null>(null);
   const [rentPaidThisTurn, setRentPaidThisTurn] = useState<number>(0);
-  const [passGoToast, setPassGoToast] = useState<boolean>(false);
   const [waitingForAction, setWaitingForAction] = useState(false);
+  const [laughBanner, setLaughBanner] = useState<{ id: string; text: string; amount: number } | null>(null);
+  const laughTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const triggerLaughBanner = useCallback((text: string, amount: number) => {
+    const id = `${Date.now()}-${Math.random()}`;
+    setLaughBanner({ id, text, amount });
+    if (laughTimerRef.current) clearTimeout(laughTimerRef.current);
+    laughTimerRef.current = setTimeout(() => setLaughBanner(null), 3200);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (laughTimerRef.current) clearTimeout(laughTimerRef.current);
+    };
+  }, []);
 
   // Ref lưu data từ PLAYER_MOVED để xử lý khi animation xong
   const pendingMoveDataRef = useRef<any>(null);
 
   // New state for Task 10
   const [activeCard, setActiveCard] = useState<any>(null);
+  const [failedCardImgSrc, setFailedCardImgSrc] = useState<string | null>(null);
+  useEffect(() => { setFailedCardImgSrc(null); }, [activeCard]);
+  const chanceDeckRef = useRef<HTMLDivElement | null>(null);
+  const chestDeckRef = useRef<HTMLDivElement | null>(null);
   const [showJailOptions, setShowJailOptions] = useState(false);
+  const [taxPopup, setTaxPopup] = useState<{
+    title: string;
+    amount: number;
+    playerName: string;
+    isMyTurn: boolean;
+    nextTurnId: string | null;
+  } | null>(null);
+  const [hoveredCell, setHoveredCell] = useState<{ position: number; x: number; y: number } | null>(null);
+  const [inspectedCell, setInspectedCell] = useState<any>(null);
 
   const [utilityRollPending, setUtilityRollPending] = useState<{ multiplier: number; position: number } | null>(null);
-  const [utilityRollResult, setUtilityRollResult] = useState<{ dice1: number; dice2: number; total: number; amount: number } | null>(null);
+  const [utilityRollResult, setUtilityRollResult] = useState<{ dice1: number; dice2: number; total: number; multiplier: number; amount: number } | null>(null);
 
   const [isAuctionModalOpen, setIsAuctionModalOpen] = useState(false);
   const [auctionData, setAuctionData] = useState<any>(null);
@@ -165,14 +199,82 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
     setIsDraggingBoard(false);
   };
 
-  const [actionToasts, setActionToasts] = useState<Array<{ id: string, message: string, type: 'info' | 'success' | 'warning' | 'error' }>>([]);
-  const showActionToast = (message: string, type: 'info' | 'success' | 'warning' | 'error' = 'info') => {
-    const id = Date.now().toString() + Math.random().toString();
-    setActionToasts(prev => [...prev, { id, message, type }]);
-    setTimeout(() => {
-      setActionToasts(prev => prev.filter(t => t.id !== id));
-    }, 4000);
-  };
+  const [liveToast, setLiveToast] = useState<{
+    id: string;
+    message: string;
+    type: 'info' | 'success' | 'warning' | 'error';
+  } | null>(null);
+  const logStorageKey = `monopoly_logs_${sessionId}`;
+  const [activityLogs, setActivityLogs] = useState<ActivityLogItem[]>([]);
+  const [isLogOpen, setIsLogOpen] = useState<boolean>(false);
+  const [unreadLogCount, setUnreadLogCount] = useState<number>(0);
+
+  // Phục hồi nhật ký gần nhất của phòng khi F5
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(logStorageKey);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          setActivityLogs(parsed.slice(0, 10));
+        }
+      }
+    } catch {
+      // ignore corrupted cache
+    }
+  }, [logStorageKey]);
+
+  const isLogOpenRef = useRef(isLogOpen);
+  useEffect(() => {
+    isLogOpenRef.current = isLogOpen;
+  }, [isLogOpen]);
+
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const pushEventLog = useCallback(
+    (
+      message: string,
+      type: 'info' | 'success' | 'warning' | 'error' = 'info',
+      options?: { skipToast?: boolean }
+    ) => {
+      const id = `${Date.now()}-${Math.random()}`;
+      const time = new Date().toLocaleTimeString('vi-VN', {
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+
+      // 1. Luôn đẩy vào danh sách log (giữ 10 hành động mới nhất) và lưu cache theo phòng
+      setActivityLogs((prev) => {
+        const next = [{ id, message, type, time }, ...prev].slice(0, 10);
+        try {
+          localStorage.setItem(logStorageKey, JSON.stringify(next));
+        } catch {
+          // ignore storage quota errors
+        }
+        return next;
+      });
+      if (!isLogOpenRef.current) {
+        setUnreadLogCount((prev) => Math.min(99, prev + 1));
+      }
+
+      // 2. Bỏ qua toast nổi cho người chơi đang trực tiếp nhận popup của sự kiện
+      if (options?.skipToast) return;
+
+      // 3. Chỉ hiển thị 1 toast đơn tại 1 thời điểm (thay thế mượt, không chồng lớp)
+      setLiveToast({ id, message, type });
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = setTimeout(() => {
+        setLiveToast(null);
+      }, 3200);
+    },
+    [logStorageKey]
+  );
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
 
   const testSessionId = sessionId;
   const currentPlayerId = playerId;
@@ -209,9 +311,12 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
     dice3DDataRef.current = null;
     setDice3DData(null);
 
-    if (data.forceStayInJail) {
+    if (data.wentToJailByDoubles) {
       const playerName = playersRef.current.find(p => p.id === data.playerId)?.user?.username || 'Ai đó';
-      showActionToast(`${playerName} không đổ ra đôi. Ở lại tù!`, 'error');
+      pushEventLog(`${playerName} đổ đúp 3 lần liên tiếp — Bị bắt vào tù!`, 'error');
+    } else if (data.forceStayInJail) {
+      const playerName = playersRef.current.find(p => p.id === data.playerId)?.user?.username || 'Ai đó';
+      pushEventLog(`${playerName} không đổ ra đôi. Ở lại tù!`, 'error');
     } else {
       let total = 0;
       if (data.diceResult && data.diceResult.dice1 !== undefined) {
@@ -221,7 +326,7 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
       }
       if (total > 0) {
         const playerName = playersRef.current.find(p => p.id === data.playerId)?.user?.username || 'Ai đó';
-        showActionToast(`${playerName} đổ được ${total} - Di chuyển ${total} bước`, 'info');
+        pushEventLog(`${playerName} đổ được ${total} - Di chuyển ${total} bước`, 'info');
       }
     }
 
@@ -235,13 +340,14 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
       } : p
     ));
 
+    setIsPawnAnimating(true);
     window.dispatchEvent(new CustomEvent('startPlayerMove', { detail: data }));
 
     if (data.passedGo) {
-      setPassGoToast(true);
-      setTimeout(() => setPassGoToast(false), 3000);
+      const playerName = playersRef.current.find(p => p.id === data.playerId)?.user?.username || 'Ai đó';
+      pushEventLog(`${playerName} qua ô Bắt Đầu (+$200)`, 'success', { skipToast: true });
     }
-  }, [dice3DData]);
+  }, [dice3DData, pushEventLog]);
 
   useEffect(() => {
     if (!gameRef.current) {
@@ -320,18 +426,49 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
                       setCurrentLandedCell(cell);
                       setCurrentPropertyOwnerId(null);
                     } else if (actionData.type === 'PAY_RENT') {
-                      const cell = bData.find((c: any) => c.position === actionData.position);
-                      setCurrentLandedCell(cell);
-                      setCurrentPropertyOwnerId(actionData.ownerId);
-                      setRentPaidThisTurn(actionData.amount);
+                      const ownerPlayer = (data.players || []).find((p: any) => p.id === actionData.ownerId);
+                      const matchedProp = (ownerPlayer?.properties || []).find(
+                        (prop: any) => prop.position === actionData.position,
+                      );
+                      const isMortgagedOrFree =
+                        !ownerPlayer ||
+                        ownerPlayer.isBankrupt ||
+                        matchedProp?.isMortgaged ||
+                        !(actionData.amount > 0);
+                      if (isMortgagedOrFree) {
+                        setWaitingForAction(false);
+                      } else {
+                        const cell = bData.find((c: any) => c.position === actionData.position);
+                        setCurrentLandedCell(cell);
+                        setCurrentPropertyOwnerId(actionData.ownerId);
+                        setCurrentPropertyDetails(
+                          matchedProp
+                            ? {
+                                houses: matchedProp.houses,
+                                hotels: matchedProp.hotels,
+                                isMortgaged: matchedProp.isMortgaged,
+                                mortgagedAtRoll: matchedProp.mortgagedAtRoll ?? null,
+                              }
+                            : null,
+                        );
+                        setRentPaidThisTurn(actionData.amount);
+                      }
                     } else if (actionData.type === 'CARD') {
                       setActiveCard(actionData.card);
                     } else if (actionData.type === 'UTILITY_ROLL') {
-                      setUtilityRollPending({
-                        multiplier: actionData.multiplier,
-                        position: actionData.position,
-                      });
-                      setCurrentPropertyOwnerId(actionData.ownerId);
+                      const ownerPlayer = (data.players || []).find((p: any) => p.id === actionData.ownerId);
+                      const matchedProp = (ownerPlayer?.properties || []).find(
+                        (prop: any) => prop.position === actionData.position,
+                      );
+                      if (!ownerPlayer || ownerPlayer.isBankrupt || matchedProp?.isMortgaged) {
+                        setWaitingForAction(false);
+                      } else {
+                        setUtilityRollPending({
+                          multiplier: actionData.multiplier,
+                          position: actionData.position,
+                        });
+                        setCurrentPropertyOwnerId(actionData.ownerId);
+                      }
                     }
                   });
                 }
@@ -340,9 +477,9 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
               }
             }
           } else {
-             // Logic trong tù
+             // Logic trong tù (chỉ mở khi đúng lượt của mình và jailTurns > 0, tuyệt đối không mở vì position === 10)
              const active = data.players.find((p: any) => p.id === turnId);
-             if (active && active.jailTurns > 0) {
+             if (turnId === currentPlayerId && active && active.jailTurns > 0) {
                setShowJailOptions(true);
                setWaitingForAction(true);
              }
@@ -378,16 +515,30 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
       }
 
       // Luôn cập nhật position, balance, jailTurns, rollCount mới nhất vào players ngay lập tức (không phụ thuộc animation/pendingMoveDataRef)
-      setPlayers(prev => prev.map(p =>
-        p.id === data.playerId ? {
-          ...p,
-          position: data.newPosition,
-          balance: data.balance,
-          jailTurns: data.jailTurns,
-          ...(data.rollCount !== undefined ? { rollCount: data.rollCount } : {}),
-          ...(data.getOutOfJailFreeCards !== undefined ? { getOutOfJailFreeCards: data.getOutOfJailFreeCards } : {}),
-        } : p
-      ));
+      const extraBalances = new Map<string, number>();
+      if (Array.isArray(data.updatedBalances)) {
+        data.updatedBalances.forEach((entry: { playerId: string; balance: number }) => {
+          if (entry?.playerId && typeof entry.balance === 'number') {
+            extraBalances.set(entry.playerId, entry.balance);
+          }
+        });
+      }
+      setPlayers(prev => prev.map(p => {
+        if (p.id === data.playerId) {
+          return {
+            ...p,
+            position: data.newPosition,
+            balance: data.balance,
+            jailTurns: data.jailTurns,
+            ...(data.rollCount !== undefined ? { rollCount: data.rollCount } : {}),
+            ...(data.getOutOfJailFreeCards !== undefined ? { getOutOfJailFreeCards: data.getOutOfJailFreeCards } : {}),
+          };
+        }
+        if (extraBalances.has(p.id)) {
+          return { ...p, balance: extraBalances.get(p.id)! };
+        }
+        return p;
+      }));
 
       // Lưu data vào ref — sẽ xử lý modal ô đất khi animation xong
       pendingMoveDataRef.current = data;
@@ -395,6 +546,7 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
       // Tab đang ở nền: bỏ qua Dice3DModal và animation nhảy từng ô, đồng bộ thẳng vị trí cuối
       if (typeof document !== 'undefined' && document.hidden) {
         setIsRolling(false);
+        setIsPawnAnimating(false);
         dice3DDataRef.current = null;
         setDice3DData(null);
         window.dispatchEvent(
@@ -403,12 +555,18 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
         return;
       }
 
+      // Nếu là di chuyển/xử lý do thẻ bài thì đóng ngay Card Modal trên màn hình các người chơi khác
+      if (data.isCardEffect) {
+        setActiveCard(null);
+      }
+
       // Nếu là di chuyển do thẻ bài hoặc không có xúc xắc thì không chạy animation xúc xắc
       if (data.isCardEffect || (!data.diceResult && !data.forceStayInJail)) {
+        setIsPawnAnimating(true);
         window.dispatchEvent(new CustomEvent('startPlayerMove', { detail: data }));
         if (data.passedGo) {
-          setPassGoToast(true);
-          setTimeout(() => setPassGoToast(false), 3000);
+          const playerName = playersRef.current.find(p => p.id === data.playerId)?.user?.username || 'Ai đó';
+          pushEventLog(`${playerName} qua ô Bắt Đầu (+$200)`, 'success', { skipToast: true });
         }
         return;
       }
@@ -435,8 +593,12 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
 
     const handlePropertyBought = (data: any) => {
       const playerName = playersRef.current.find(p => p.id === data.playerId)?.user?.username || 'Ai đó';
-      const cellName = boardDataRef.current.find(c => c.position === data.position)?.name || 'Khu Đất';
-      if (data.playerId !== currentPlayerId) showActionToast(`${playerName} vừa mua ${cellName}!`, 'success');
+      const cell = boardDataRef.current.find(c => c.position === data.position);
+      const cellName = cell?.name || 'Khu Đất';
+      const priceText = cell?.price ? ` (-$${cell.price.toLocaleString()})` : '';
+      pushEventLog(`${playerName} đã mua ${cellName}${priceText}`, 'success', {
+        skipToast: data.playerId === currentPlayerId,
+      });
 
       setPlayers(prev => prev.map(p =>
         p.id === data.playerId ? {
@@ -453,8 +615,13 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
 
     const handlePropertyUpgraded = (data: any) => {
       const playerName = playersRef.current.find(p => p.id === data.playerId)?.user?.username || 'Ai đó';
-      const cellName = boardDataRef.current.find(c => c.position === data.position)?.name || 'Khu Đất';
-      if (data.playerId !== currentPlayerId) showActionToast(`${playerName} vừa nâng cấp ${cellName}!`, 'success');
+      const cell = boardDataRef.current.find(c => c.position === data.position);
+      const cellName = cell?.name || 'Khu Đất';
+      const upgradeCost = cell?.housePrice || 50;
+      const levelLabel = data.propertyDetails?.hotels > 0 ? 'lên Khách sạn' : `(${data.propertyDetails?.houses ?? ''} nhà)`.trim();
+      pushEventLog(`${playerName} đã nâng cấp ${cellName} ${levelLabel} (-$${upgradeCost.toLocaleString()})`, 'success', {
+        skipToast: data.playerId === currentPlayerId,
+      });
 
       setPlayers(prev => prev.map(p =>
         p.id === data.playerId ? {
@@ -470,7 +637,9 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
 
     const handleJailFinePaid = (data: any) => {
       const playerName = playersRef.current.find(p => p.id === data.playerId)?.user?.username || 'Ai đó';
-      if (data.playerId !== currentPlayerId) showActionToast(`${playerName} vừa trả $50 để ra tù!`, 'info');
+      pushEventLog(`${playerName} đã đóng phạt ra tù (-$50)`, 'info', {
+        skipToast: data.playerId === currentPlayerId,
+      });
 
       setPlayers(prev => prev.map(p =>
         p.id === data.playerId ? { ...p, balance: data.newBalance, jailTurns: 0 } : p
@@ -485,10 +654,19 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
     const handleRentPaid = (data: any) => {
       const payerName = playersRef.current.find(p => p.id === data.payerId)?.user?.username || 'Ai đó';
       const ownerName = playersRef.current.find(p => p.id === data.ownerId)?.user?.username || 'Ai đó';
-      if (data.payerId !== currentPlayerId && data.ownerId !== currentPlayerId) {
-        showActionToast(`${payerName} vừa nộp tô cho ${ownerName}!`, 'error');
-      } else if (data.ownerId === currentPlayerId) {
-        showActionToast(`${payerName} vừa nộp tô cho bạn!`, 'success');
+      const amount = Number(data.rentAmount ?? 0);
+      const amountStr = amount > 0 ? amount.toLocaleString() : '';
+      if (data.ownerId === currentPlayerId) {
+        pushEventLog(`${payerName} đã nộp tô cho bạn${amountStr ? ` (+$${amountStr})` : ''}`, 'success', {
+          skipToast: true,
+        });
+        if (amount > 0) {
+          triggerLaughBanner(`${payerName} nộp tô cho bạn`, amount);
+        }
+      } else {
+        pushEventLog(`${payerName} đã nộp tô cho ${ownerName}${amountStr ? ` (-$${amountStr})` : ''}`, 'error', {
+          skipToast: data.payerId === currentPlayerId,
+        });
       }
 
       // Cập nhật balance cả người trả lẫn người nhận
@@ -506,7 +684,8 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
       
       if (data.nextTurnId) {
         setCurrentTurnId(data.nextTurnId);
-        if (data.payerId === currentPlayerId && data.nextTurnId !== currentPlayerId) {
+      setIsPawnAnimating(false);
+        if (data.payerId === currentPlayerId) {
           socketService.endTurn(testSessionId, data.nextTurnId);
         }
       }
@@ -516,39 +695,54 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
       const payerName = playersRef.current.find(p => p.id === data.playerId)?.user?.username || 'Ai đó';
       const ownerName = playersRef.current.find(p => p.id === data.ownerId)?.user?.username || 'Ai đó';
       
-      if (data.playerId !== currentPlayerId && data.ownerId !== currentPlayerId) {
-        showActionToast(`${payerName} vừa trả $${data.rentAmount} tiền dịch vụ cho ${ownerName}!`, 'error');
-      } else if (data.ownerId === currentPlayerId) {
-        showActionToast(`${payerName} vừa trả $${data.rentAmount} tiền dịch vụ cho bạn!`, 'success');
+      if (data.ownerId === currentPlayerId) {
+        pushEventLog(`${payerName} đã trả tiền dịch vụ cho bạn (+$${Number(data.rentAmount).toLocaleString()})`, 'success', {
+          skipToast: true,
+        });
+        if (Number(data.rentAmount) > 0) {
+          triggerLaughBanner(`${payerName} trả tiền dịch vụ cho bạn`, Number(data.rentAmount));
+        }
+      } else {
+        pushEventLog(`${payerName} đã trả tiền dịch vụ cho ${ownerName} (-$${Number(data.rentAmount).toLocaleString()})`, 'error', {
+          skipToast: data.playerId === currentPlayerId,
+        });
       }
 
-      // Cập nhật balance
-      setPlayers(prev => prev.map(p =>
-        p.id === data.playerId ? { ...p, balance: data.newBalance } : p
-      ));
-      // Hiển thị kết quả tung xúc xắc
+      // Cập nhật balance cho cả người trả tiền lẫn chủ công ty tiện ích (tránh lệch balance rồi nhảy bù ở lượt sau)
+      setPlayers(prev => prev.map(p => {
+        if (p.id === data.playerId) return { ...p, balance: data.newBalance };
+        if (p.id === data.ownerId) {
+          const nextOwnerBal =
+            typeof data.ownerNewBalance === 'number'
+              ? data.ownerNewBalance
+              : (p.balance ?? 0) + Number(data.rentAmount ?? 0);
+          return { ...p, balance: nextOwnerBal };
+        }
+        return p;
+      }));
+      // Hiển thị kết quả tung xúc xắc 3D + đếm ngược 3 giây trong UtilityRollModal
       setUtilityRollResult({
         dice1: data.utilityDice.dice1,
         dice2: data.utilityDice.dice2,
         total: data.utilityDice.total,
+        multiplier: data.multiplier ?? (data.utilityDice.total ? Math.round(data.rentAmount / data.utilityDice.total) : 4),
         amount: data.rentAmount,
       });
       setUtilityRollPending(null);
-      // Auto-close sau 3s và chuyển lượt
-      setTimeout(() => {
-        setUtilityRollResult(null);
-        commitTurn();
-      }, 3000);
     };
 
     const handlePropertyMortgaged = (data: any) => {
       const playerName = playersRef.current.find(p => p.id === data.playerId)?.user?.username || 'Ai đó';
       const cellName = boardDataRef.current.find(c => c.position === data.position)?.name || 'Khu Đất';
       
+      const mVal = Number(data.mortgageValue ?? 0);
+      const mValText = mVal > 0 ? ` (+$${mVal.toLocaleString()})` : '';
       if (data.playerId !== currentPlayerId) {
-        showActionToast(`${playerName} đã thế chấp ${cellName}!`, 'warning');
+        pushEventLog(`${playerName} đã thế chấp ${cellName}${mValText}`, 'warning');
       } else {
-        showActionToast(`Bạn đã thế chấp ${cellName} và nhận được $${data.mortgageValue}!`, 'success');
+        pushEventLog(`Bạn đã thế chấp ${cellName}${mValText}`, 'success', {
+          skipToast: true,
+        });
       }
 
       const mortgagedAtRoll = data.mortgagedAtRoll ?? null;
@@ -565,8 +759,15 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
 
     const handlePropertyUnmortgaged = (data: any) => {
       const playerName = playersRef.current.find(p => p.id === data.playerId)?.user?.username || 'Ai đó';
-      const cellName = boardDataRef.current.find(c => c.position === data.position)?.name || 'Khu Đất';
-      if (data.playerId !== currentPlayerId) showActionToast(`${playerName} đã chuộc lại ${cellName}!`, 'info');
+      const cell = boardDataRef.current.find(c => c.position === data.position);
+      const cellName = cell?.name || 'Khu Đất';
+      const unmortgageCost = cell?.price
+        ? Math.ceil((Math.floor(cell.price / 2) * 11) / 10)
+        : 0;
+      const costText = unmortgageCost > 0 ? ` (-$${unmortgageCost.toLocaleString()})` : '';
+      pushEventLog(`${playerName} đã chuộc lại ${cellName}${costText}`, 'info', {
+        skipToast: data.playerId === currentPlayerId,
+      });
 
       setPlayers(prev => prev.map(p => p.id === data.playerId ? {
         ...p,
@@ -581,7 +782,9 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
 
     const handleJailCardUsed = (data: any) => {
       const playerName = playersRef.current.find(p => p.id === data.playerId)?.user?.username || 'Ai đó';
-      if (data.playerId !== currentPlayerId) showActionToast(`${playerName} vừa dùng thẻ ra tù!`, 'info');
+      pushEventLog(`${playerName} vừa dùng thẻ ra tù!`, 'info', {
+        skipToast: data.playerId === currentPlayerId,
+      });
 
       setPlayers(prev => prev.map(p => p.id === data.playerId ? { ...p, getOutOfJailFreeCards: data.getOutOfJailFreeCards, jailTurns: 0 } : p));
       setShowJailOptions(false);
@@ -591,6 +794,14 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
     };
 
     const handleGameReset = () => { 
+      setIsPawnAnimating(false);
+      setActivityLogs([]);
+      setUnreadLogCount(0);
+      try {
+        localStorage.removeItem(logStorageKey);
+      } catch {
+        // ignore
+      }
       // Re-fetch React state
       import('@/game/services/api.service').then(({ apiService }) => {
         apiService.getGameState(testSessionId).then(data => {
@@ -609,6 +820,11 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
 
     const handleRoomDeleted = () => {
       localStorage.removeItem('monopoly_roomId');
+      try {
+        localStorage.removeItem(logStorageKey);
+      } catch {
+        // ignore
+      }
       alert('Phòng đã bị xóa bởi một người chơi khác!');
       window.location.reload();
     };
@@ -636,10 +852,11 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
       }
 
       setCurrentTurnId(data.nextTurnId);
+      setIsPawnAnimating(false);
       if (data.skippedOfflinePlayerId) {
         const skippedName =
           playersRef.current.find(p => p.id === data.skippedOfflinePlayerId)?.user?.username || 'Người chơi';
-        showActionToast(`Đã bỏ qua lượt của ${skippedName} (OFFLINE).`, 'info');
+        pushEventLog(`Đã bỏ qua lượt của ${skippedName} (OFFLINE).`, 'info');
       }
       setCurrentLandedCell(null);
       setCurrentPropertyOwnerId(null);
@@ -649,10 +866,9 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
       setUtilityRollPending(null);
       setUtilityRollResult(null);
 
-      // Nếu người chơi sắp tới lượt đang ở tù, mở luôn modal ở đây thay vì
-      // chỉ dựa vào effect riêng (tránh race khiến modal không hiện ở lượt tù đầu tiên)
+      // Nếu người chơi sắp tới lượt đang ở tù, mở luôn modal ở đây (chỉ cho chính người đó khi jailTurns > 0)
       const nextPlayer = playersRef.current.find(p => p.id === data.nextTurnId);
-      if (nextPlayer && nextPlayer.jailTurns > 0) {
+      if (data.nextTurnId === currentPlayerId && nextPlayer && nextPlayer.jailTurns > 0) {
         setShowJailOptions(true);
         setWaitingForAction(true);
       } else {
@@ -681,7 +897,7 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
       if (data.winnerId !== null) {
         const winnerName = playersRef.current.find(p => p.id === data.winnerId)?.user?.username || 'Ai đó';
         const cellName = boardDataRef.current.find(c => c.position === data.position)?.name || 'Khu Đất';
-        showActionToast(`${winnerName} đã trúng đấu giá ${cellName} với giá $${data.finalPrice}!`, 'success');
+        pushEventLog(`${winnerName} trúng đấu giá ${cellName} (-$${Number(data.finalPrice).toLocaleString()})`, 'success');
         
         setPlayers(prev => prev.map(p =>
           p.id === data.winnerId ? {
@@ -694,7 +910,7 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
           setMyProperties(prev => [...prev, { position: data.position, houses: 0, hotels: 0, isMortgaged: false }]);
         }
       } else {
-        showActionToast('Phiên đấu giá kết thúc, không ai mua.', 'info');
+        pushEventLog('Phiên đấu giá kết thúc, không ai mua.', 'info');
       }
 
       setPendingNextTurnId(data.nextTurnId);
@@ -703,7 +919,7 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
 
     const handlePlayerBankrupt = (data: any) => {
       const playerName = playersRef.current.find(p => p.id === data.playerId)?.user?.username || 'Ai đó';
-      showActionToast(`${playerName} ĐÃ PHÁ SẢN!`, 'error');
+      pushEventLog(`${playerName} ĐÃ PHÁ SẢN!`, 'error');
       setPlayers(prev => prev.map(p => p.id === data.playerId ? { ...p, isBankrupt: true } : p));
       
       // Clear their properties locally
@@ -712,12 +928,13 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
 
     const handlePlayerLeft = (data: any) => {
       const playerName = playersRef.current.find(p => p.id === data.playerId)?.user?.username || 'Ai đó';
-      showActionToast(`${playerName} đã rời phòng.`, 'warning');
+      pushEventLog(`${playerName} đã rời phòng.`, 'warning');
       if (data.removed) {
         setPlayers(prev => prev.filter(p => p.id !== data.playerId));
       }
       if (data.nextTurnId) {
         setCurrentTurnId(data.nextTurnId);
+      setIsPawnAnimating(false);
       }
     };
 
@@ -736,15 +953,15 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
       if (data.playerId !== currentPlayerId) {
         const playerName = playersRef.current.find(p => p.id === data.playerId)?.user?.username;
         if (playerName && data.connectionStatus === 'OFFLINE') {
-          showActionToast(`${playerName} vừa mất kết nối (OFFLINE).`, 'warning');
+          pushEventLog(`${playerName} vừa mất kết nối (OFFLINE).`, 'warning');
         } else if (playerName && data.connectionStatus === 'ONLINE') {
-          showActionToast(`${playerName} đã kết nối lại.`, 'info');
+          pushEventLog(`${playerName} đã kết nối lại.`, 'info');
         }
       }
     };
 
     const handleSkipTurnError = (msg: string) => {
-      showActionToast(msg, 'error');
+      pushEventLog(msg, 'error');
     };
 
     const handleVoteEndUpdated = (data: any) => {
@@ -758,7 +975,7 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
 
     const handleVoteEndCancelled = () => {
       setVoteEndData(null);
-      showActionToast('Đề xuất nghỉ game đã bị từ chối. Trò chơi vẫn tiếp tục!', 'info');
+      pushEventLog('Đề xuất nghỉ game đã bị từ chối. Trò chơi vẫn tiếp tục!', 'info');
     };
 
     const handleGameOver = (data: any) => {
@@ -769,7 +986,20 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
 
     const handleRollError = (msg: string) => {
       setIsRolling(false);
-      showActionToast(`Lỗi tung xúc xắc: ${msg}`, 'error');
+      setIsPawnAnimating(false);
+      pushEventLog(`Lỗi tung xúc xắc: ${msg}`, 'error');
+      // Đồng bộ lại state thực tế từ server để tránh lệch lượt giữa Client và Backend
+      import('@/game/services/api.service').then(({ apiService }) => {
+        apiService.getGameState(testSessionId).then((stateData) => {
+          if (stateData?.players) setPlayers(stateData.players);
+          if (stateData?.boardState) {
+            setCurrentTurnId(stateData.boardState.currentTurnId || null);
+            if (stateData.boardState.state === 'WAITING_ROLL') {
+              setWaitingForAction(false);
+            }
+          }
+        }).catch(() => {});
+      });
     };
 
     socketService.on('PLAYER_MOVED', handlePlayerMoved);
@@ -823,16 +1053,20 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
       socketService.off('ROLL_ERROR', handleRollError);
       socketService.off('SKIP_TURN_ERROR', handleSkipTurnError);
     };
-  }, [currentTurnId, testSessionId, currentPlayerId, commitTurn]);
+  }, [currentTurnId, testSessionId, currentPlayerId, commitTurn, pushEventLog, logStorageKey, triggerLaughBanner]);
 
   // ─── Xử lý sau khi animation Phaser hoàn thành ────────────────────────────
   useEffect(() => {
     const onAnimationDone = (event: Event) => {
       const data = pendingMoveDataRef.current;
-      if (!data) return;
+      if (!data) {
+        setIsPawnAnimating(false);
+        return;
+      }
       const donePlayerId = (event as CustomEvent)?.detail?.playerId;
       if (donePlayerId && donePlayerId !== data.playerId) return;
       pendingMoveDataRef.current = null;
+      setIsPawnAnimating(false);
 
       // Đảm bảo position luôn khớp newPosition
       setPlayers(prev => prev.map(p =>
@@ -848,7 +1082,11 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
         ['CHANCE', 'COMMUNITY_CHEST', 'INCOME_TAX', 'LUXURY_TAX', 'GO_TO_JAIL'].includes(data.landedCell.type);
 
       if (isPropertyCell) {
-        if (data.landedCell.type === 'UTILITY' && data.needsUtilityRoll) {
+        if (
+          data.landedCell.type === 'UTILITY' &&
+          data.needsUtilityRoll &&
+          !data.propertyDetails?.isMortgaged
+        ) {
           setUtilityRollPending({
             multiplier: data.utilityMultiplier,
             position: data.landedCell.position,
@@ -862,32 +1100,64 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
           setCurrentPropertyDetails(data.propertyDetails ?? null);
           setShowPropertyDetails(false);
           setWaitingForAction(true);
-          if (data.rentPaid > 0) {
+          if (data.rentPaid > 0 && !data.propertyDetails?.isMortgaged) {
+            const payerName = playersRef.current.find(p => p.id === data.playerId)?.user?.username || 'Ai đó';
             setRentPaidThisTurn(data.rentPaid);
-            setRentToast({ amount: data.rentPaid });
-            setTimeout(() => setRentToast(null), 4000);
+            pushEventLog(`${payerName} bị thu tô -$${data.rentPaid} tại ${data.landedCell.name}`, 'error', {
+              skipToast: data.playerId === currentPlayerId,
+            });
+          } else {
+            setRentPaidThisTurn(0);
           }
           setPendingNextTurnId(data.nextTurnId ?? null);
         }
       } else if (isSpecialCell) {
         if ((data.chanceCard || data.communityChestCard) && !data.isCardEffect) {
           const playerName = playersRef.current.find(p => p.id === data.playerId)?.user?.username || 'Ai đó';
-          showActionToast(`${playerName} vừa rút thẻ ${data.chanceCard ? 'Cơ Hội' : 'Khí Vận'}!`, 'info');
+          const cardObj = data.chanceCard || data.communityChestCard;
+          const cardLabel = data.chanceCard ? 'Cơ Hội' : 'Khí Vận';
+          const cardDetail = cardObj?.text ? `: "${cardObj.text}"` : '!';
+          pushEventLog(`${playerName} rút thẻ ${cardLabel}${cardDetail}`, 'info', {
+            skipToast: data.playerId === currentPlayerId,
+          });
           setActiveCard(data.chanceCard || data.communityChestCard);
           setWaitingForAction(true);
           setPendingNextTurnId(data.nextTurnId ?? null);
         } else if (data.landedCell.type === 'GO_TO_JAIL') {
           const playerName = playersRef.current.find(p => p.id === data.playerId)?.user?.username || 'Ai đó';
-          showActionToast(`${playerName} vừa bị bắt vào tù!`, 'error');
-          if (data.nextTurnId) setCurrentTurnId(data.nextTurnId);
+          pushEventLog(`${playerName} vừa bị bắt vào tù!`, 'error');
+          if (data.nextTurnId) {
+            setCurrentTurnId(data.nextTurnId);
+      setIsPawnAnimating(false);
+            setWaitingForAction(false);
+            if (data.playerId === currentPlayerId && data.nextTurnId !== currentPlayerId) {
+              socketService.endTurn(testSessionId, data.nextTurnId);
+            }
+          }
         } else {
           if (data.landedCell.type === 'INCOME_TAX' || data.landedCell.type === 'LUXURY_TAX') {
             const playerName = playersRef.current.find(p => p.id === data.playerId)?.user?.username || 'Ai đó';
             const taxAmount = data.landedCell.price || 0;
-            showActionToast(`${playerName} vừa bị nộp thuế $${taxAmount}!`, 'warning');
+            const taxTitle = data.landedCell.name || (data.landedCell.type === 'INCOME_TAX' ? 'Thuế Thu Nhập' : 'Thuế Xa Xỉ');
+            pushEventLog(`${playerName} vừa bị nộp ${taxTitle} -$${taxAmount}!`, 'warning', {
+              skipToast: data.playerId === currentPlayerId && !isSpectator,
+            });
+            if (data.playerId === currentPlayerId && !isSpectator) {
+              setTaxPopup({
+                title: taxTitle,
+                amount: taxAmount,
+                playerName,
+                isMyTurn: true,
+                nextTurnId: data.nextTurnId ?? null,
+              });
+              setWaitingForAction(true);
+              setPendingNextTurnId(data.nextTurnId ?? null);
+              return;
+            }
           }
           if (data.nextTurnId) {
             setCurrentTurnId(data.nextTurnId);
+      setIsPawnAnimating(false);
             setWaitingForAction(false); // Quan trọng để mở khóa nút tung xúc xắc hoặc cho phép chuyển turn
             if (data.playerId === currentPlayerId && data.nextTurnId !== currentPlayerId) {
               socketService.endTurn(testSessionId, data.nextTurnId);
@@ -897,6 +1167,7 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
       } else {
         if (data.nextTurnId) {
           setCurrentTurnId(data.nextTurnId);
+      setIsPawnAnimating(false);
           setWaitingForAction(false);
           if (data.playerId === currentPlayerId && data.nextTurnId !== currentPlayerId) {
             socketService.endTurn(testSessionId, data.nextTurnId);
@@ -908,7 +1179,7 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
     window.addEventListener('playerAnimationDone', onAnimationDone);
     return () =>
       window.removeEventListener('playerAnimationDone', onAnimationDone);
-  }, [currentPlayerId, testSessionId]);
+  }, [currentPlayerId, testSessionId, isSpectator, pushEventLog]);
 
   useEffect(() => {
     // If turn changed and player is in jail, show options (only if it's MY turn)
@@ -958,8 +1229,13 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
 
   const handleSkipUpgrade = () => commitTurn();
   const handleAcknowledgeRent = () => {
-    // Gọi PAY_RENT — server sẽ trừ tiền thực sự và broadcast RENT_PAID
     if (!currentTurnId || !currentLandedCell) return;
+    // Đất đang thế chấp hoặc không phải nộp tô: không gọi PAY_RENT, đóng modal và chuyển lượt luôn
+    if (currentPropertyDetails?.isMortgaged || rentPaidThisTurn <= 0) {
+      commitTurn();
+      return;
+    }
+    // Gọi PAY_RENT — server sẽ trừ tiền thực sự và broadcast RENT_PAID
     socketService.payRent(testSessionId, currentTurnId, currentLandedCell.position);
     // commitTurn sẽ chạy sau khi nhận RENT_PAID
   };
@@ -1033,6 +1309,95 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
       : 0;
   const offlineSkipRemainingSec = Math.max(0, 60 - offlineElapsedSec);
 
+  useEffect(() => {
+    const onSteppedOnGo = (event: Event) => {
+      const pid = (event as CustomEvent)?.detail?.playerId;
+      if (pid === currentPlayerId) {
+        setGoFlushSignal((prev) => prev + 1);
+      }
+    };
+    window.addEventListener('playerSteppedOnGo', onSteppedOnGo);
+    return () => window.removeEventListener('playerSteppedOnGo', onSteppedOnGo);
+  }, [currentPlayerId]);
+
+  useEffect(() => {
+    if (!inspectedCell) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setInspectedCell(null);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [inspectedCell]);
+
+  const hasPrimaryModalOpen =
+    !!currentLandedCell ||
+    !!activeCard ||
+    showJailOptions ||
+    !!taxPopup ||
+    !!utilityRollPending ||
+    !!utilityRollResult ||
+    isAuctionModalOpen ||
+    !!voteEndData?.isOpen ||
+    isGameOver ||
+    !!dice3DData?.isOpen;
+
+  const hasBlockingModal = Boolean(
+    hasPrimaryModalOpen || isRolling || isPawnAnimating || inspectedCell
+  );
+
+  const getCellOwnershipInfo = (position: number) => {
+    for (const p of players) {
+      const prop = (p.properties || []).find((pr: any) => pr.position === position);
+      if (prop) {
+        return { owner: p, property: prop };
+      }
+    }
+    return { owner: null, property: null };
+  };
+
+  const getCurrentRentInfo = (cell: any, owner: any, property: any): { label: string; highlightRow?: number | string } => {
+    if (!cell) return { label: '' };
+    if (!['PROPERTY', 'RAILROAD', 'UTILITY'].includes(cell.type)) {
+      if (cell.type === 'GO') return { label: 'Nhận +$200 khi đi qua' };
+      if (cell.type === 'JAIL') return { label: 'Thăm Tù (An toàn)' };
+      if (cell.type === 'FREE_PARKING') return { label: 'Đỗ Xe Miễn Phí' };
+      if (cell.type === 'GO_TO_JAIL') return { label: 'Vào Tù ngay lập tức' };
+      if (cell.type === 'INCOME_TAX' || cell.type === 'LUXURY_TAX') return { label: `Nộp thuế -$${cell.price || 0}` };
+      if (cell.type === 'CHANCE') return { label: 'Rút thẻ Cơ Hội' };
+      if (cell.type === 'COMMUNITY_CHEST') return { label: 'Rút thẻ Khí Vận' };
+      return { label: '' };
+    }
+    if (!owner || !property) {
+      return { label: `Giá mua: $${cell.price || 0}` };
+    }
+    if (property.isMortgaged) {
+      return { label: '$0 (Đang thế chấp)' };
+    }
+    if (cell.type === 'PROPERTY') {
+      if (property.hotels > 0) return { label: `Tiền tô: $${cell.rentHotel || 0} (Khách sạn)`, highlightRow: cell.rentHotel };
+      if (property.houses === 4) return { label: `Tiền tô: $${cell.rent4Houses || 0} (4 nhà)`, highlightRow: cell.rent4Houses };
+      if (property.houses === 3) return { label: `Tiền tô: $${cell.rent3Houses || 0} (3 nhà)`, highlightRow: cell.rent3Houses };
+      if (property.houses === 2) return { label: `Tiền tô: $${cell.rent2Houses || 0} (2 nhà)`, highlightRow: cell.rent2Houses };
+      if (property.houses === 1) return { label: `Tiền tô: $${cell.rent1House || 0} (1 nhà)`, highlightRow: cell.rent1House };
+      const sameColorCells = boardData.filter((c) => c.type === 'PROPERTY' && c.color && c.color === cell.color);
+      const ownerPositions = new Set((owner.properties || []).map((pr: any) => pr.position));
+      const ownsFullSet = sameColorCells.length > 0 && sameColorCells.every((c) => ownerPositions.has(c.position));
+      if (ownsFullSet) {
+        const setRent = cell.rentWithColorSet || (cell.baseRent || 0) * 2;
+        return { label: `Tiền tô: $${setRent} (Đủ bộ màu ×2)`, highlightRow: setRent };
+      }
+      return { label: `Tiền tô: $${cell.baseRent || 0}`, highlightRow: cell.baseRent };
+    }
+    if (cell.type === 'RAILROAD') {
+      const rrCount = (owner.properties || []).filter((pr: any) => [5, 15, 25, 35].includes(pr.position)).length;
+      const rrRent = [25, 50, 100, 200][Math.min(Math.max(rrCount - 1, 0), 3)];
+      return { label: `Tiền tô: $${rrRent} (${rrCount} ga)`, highlightRow: rrRent };
+    }
+    const utilCount = (owner.properties || []).filter((pr: any) => [12, 28].includes(pr.position)).length;
+    const mult = utilCount >= 2 ? 10 : 4;
+    return { label: `Tiền tô: ${mult}× xúc xắc (${utilCount} công ty)`, highlightRow: mult };
+  };
+
   return (
     <div className="fixed inset-0 h-dvh w-screen bg-sky-island overflow-hidden flex items-center justify-center text-slate-900 font-sans select-none">
       {/* Drifting Sky Clouds backdrop */}
@@ -1094,7 +1459,48 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
             rotX={rotX}
             rotZ={rotZ}
             pendingDicePlayerId={dice3DData?.isOpen ? dice3DData.moveData?.playerId ?? null : null}
+            onCellHover={(pos, x, y) => {
+              if (pos === null || isDraggingBoard || hasPrimaryModalOpen) {
+                setHoveredCell(null);
+              } else {
+                setHoveredCell({ position: pos, x, y });
+              }
+            }}
+            onCellClick={(pos) => {
+              if (hasPrimaryModalOpen) return;
+              const cell = boardData.find((c) => c.position === pos);
+              if (cell) {
+                setHoveredCell(null);
+                setInspectedCell(cell);
+              }
+            }}
           />
+
+          {/* Hai điểm neo vô hình khớp vị trí chồng thẻ Khí Vận & Cơ Hội trên bàn 3D */}
+          <div className="pointer-events-none absolute top-[16px] left-[16px] w-[800px] h-[800px] [transform-style:preserve-3d] [transform:translateZ(1px)]">
+            <div
+              ref={chestDeckRef}
+              style={{
+                position: 'absolute',
+                left: '215px',
+                top: '225px',
+                width: '132px',
+                height: '80px',
+                transform: 'translate(-50%, -50%) rotateZ(-45deg)',
+              }}
+            />
+            <div
+              ref={chanceDeckRef}
+              style={{
+                position: 'absolute',
+                left: '585px',
+                top: '575px',
+                width: '132px',
+                height: '80px',
+                transform: 'translate(-50%, -50%) rotateZ(-45deg)',
+              }}
+            />
+          </div>
         </div>
       </div>
 
@@ -1419,9 +1825,12 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
               <div className="text-[10px] font-extrabold uppercase tracking-widest text-slate-400">
                 Số dư
               </div>
-              <div className="text-emerald-600 font-display font-black text-3xl leading-none tracking-tight">
-                ${myBalance.toLocaleString()}
-              </div>
+              <AnimatedBalance
+                balance={myBalance}
+                ready={!!myPlayer}
+                paused={hasBlockingModal}
+                flushGainSignal={goFlushSignal}
+              />
             </div>
           </div>
 
@@ -1499,89 +1908,179 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
       </div>
 
       {/* ── Utility Roll Modal (Tiền Điện / Nước) ───────────────────────────── */}
-      {(utilityRollPending || utilityRollResult) && (
-        <div className="absolute inset-0 z-[110] flex items-center justify-center bg-slate-950/60 backdrop-blur-sm pointer-events-auto p-4">
-          <div className="bg-modal-tactile rounded-2xl max-w-sm w-full overflow-hidden text-center relative">
-            <div className="bg-emerald-600 px-5 py-3.5 border-b-2 border-slate-900 flex items-center justify-center gap-2 text-white font-display font-extrabold text-lg uppercase tracking-wider">
-              <Zap className="w-5 h-5 text-amber-300" /> TIỀN ĐIỆN / NƯỚC
-            </div>
+      <UtilityRollModal
+        pending={utilityRollPending}
+        result={utilityRollResult}
+        isMyTurn={currentTurnId === currentPlayerId && !isSpectator}
+        currentTurnName={currentTurnName}
+        onRoll={handleRollUtility}
+        onComplete={() => {
+          setUtilityRollResult(null);
+          commitTurn();
+        }}
+      />
 
-            <div className="p-6">
-              {/* Utility Roll — section riêng */}
-              {utilityRollPending && !utilityRollResult && (
-                <>
-                  <div className="bg-inset-well rounded-xl p-4 mb-5">
-                    <div className="text-slate-700 text-sm font-bold">
-                      Nhân hệ số: <span className="text-amber-700 font-display font-black text-3xl ml-1">&times;{utilityRollPending.multiplier}</span>
-                    </div>
-                    <div className="text-slate-500 text-xs mt-1 font-semibold">Tung xúc xắc để xác định tiền phải trả!</div>
-                  </div>
-                  {currentTurnId === currentPlayerId ? (
-                    <button
-                      onClick={handleRollUtility}
-                      className="btn-3d-base btn-3d-gold w-full py-3.5 text-base flex items-center justify-center gap-2"
-                    >
-                      <Dices className="w-5 h-5" /> TUNG NGAY
-                    </button>
-                  ) : (
-                    <div className="text-amber-700 italic font-extrabold text-sm animate-pulse mt-2">Đang chờ {currentTurnName} tung xúc xắc...</div>
-                  )}
-                </>
-              )}
+      {/* ── Card Modal (3D Curved Flight & Flip + Perspective-aware Meme) ──── */}
+      {activeCard && (() => {
+        const cardType = activeCard.type === 'CHANCE' ? 'CHANCE' : 'COMMUNITY_CHEST';
+        const cardKey = `${cardType}-${activeCard.id ?? activeCard.text ?? activeCard.description}`;
 
-              {/* Utility Roll Result */}
-              {utilityRollResult && (
-                <div className="flex flex-col items-center gap-3">
-                  <div className="flex gap-4">
-                    <div className="bg-inset-well w-20 h-20 flex items-center justify-center rounded-xl text-amber-700 font-display font-black text-4xl">
-                      {utilityRollResult.dice1 || '?'}
-                    </div>
-                    <div className="bg-inset-well w-20 h-20 flex items-center justify-center rounded-xl text-amber-700 font-display font-black text-4xl">
-                      {utilityRollResult.dice2 || '?'}
-                    </div>
-                  </div>
-                  <div className="text-slate-600 text-base font-bold">=&nbsp;{utilityRollResult.total} &times; hệ số</div>
-                  <div className="text-red-600 font-display font-black text-3xl">-${utilityRollResult.amount}</div>
-                  <div className="text-slate-500 text-xs animate-pulse font-medium">Tự đóng sau 3 giây...</div>
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
+        const reaction = resolveCardReaction({
+          card: activeCard,
+          drawerId: currentTurnId,
+          viewerId: currentPlayerId,
+          isViewerSpectator: isSpectator,
+          players,
+          boardData,
+        });
 
-      {/* ── Card Modal ────────────────────────────────────────────────────── */}
-      {activeCard && (
-        <div className="absolute inset-0 z-[100] flex items-center justify-center bg-slate-950/60 backdrop-blur-sm p-4">
-          <div className="bg-modal-tactile rounded-2xl max-w-sm w-full overflow-hidden text-center relative">
-            <div className={`px-5 py-3.5 border-b-2 border-slate-900 font-display font-extrabold text-lg uppercase tracking-wider flex items-center justify-center gap-2 ${activeCard.type === 'CHANCE' ? 'bg-amber-400 text-slate-950' : 'bg-emerald-600 text-white'}`}>
-              {activeCard.type === 'CHANCE' ? <><Sparkles className="w-5 h-5 text-slate-950" /> THẺ CƠ HỘI</> : <><Gift className="w-5 h-5 text-white" /> THẺ KHÍ VẬN</>}
-            </div>
-            <div className="p-6">
-              <div className="bg-inset-well p-5 rounded-xl text-base font-extrabold leading-relaxed mb-5 text-slate-800 italic">
-                &ldquo;{activeCard.text}&rdquo;
+        const badgeClassMap = {
+          emerald: 'bg-emerald-100 border-emerald-700 text-emerald-900',
+          ruby: 'bg-red-100 border-red-700 text-red-800',
+          gold: 'bg-amber-100 border-amber-700 text-amber-950',
+          slate: 'bg-[#f3ede0] border-slate-700 text-slate-800',
+        };
+
+        const buttonToneClass =
+          reaction.badgeTone === 'ruby'
+            ? 'btn-3d-ruby'
+            : reaction.badgeTone === 'gold'
+              ? 'btn-3d-gold'
+              : reaction.badgeTone === 'slate'
+                ? 'btn-3d-slate'
+                : 'btn-3d-emerald';
+
+        const showMemeImg = Boolean(reaction.imageSrc) && failedCardImgSrc !== reaction.imageSrc;
+
+        return (
+          <FlyingCardModal
+            key={cardKey}
+            cardType={cardType}
+            originRef={cardType === 'CHANCE' ? chanceDeckRef : chestDeckRef}
+          >
+            <div className="bg-modal-tactile rounded-2xl w-full overflow-hidden text-center relative">
+              <div
+                className={`px-5 py-3 border-b-2 border-slate-900 font-display font-extrabold text-lg uppercase tracking-wider flex items-center justify-center gap-2 ${
+                  cardType === 'CHANCE' ? 'bg-amber-400 text-slate-950' : 'bg-sky-500 text-white'
+                }`}
+              >
+                {cardType === 'CHANCE' ? (
+                  <>
+                    <Sparkles className="w-5 h-5 text-slate-950" /> THẺ CƠ HỘI
+                  </>
+                ) : (
+                  <>
+                    <Gift className="w-5 h-5 text-white" /> THẺ KHÍ VẬN
+                  </>
+                )}
               </div>
-              {currentTurnId === currentPlayerId && !isSpectator ? (
-                <button onClick={handleAcknowledgeCard} className="btn-3d-base btn-3d-emerald w-full py-3.5 text-base flex items-center justify-center gap-2">
-                  <Check className="w-5 h-5" /> ĐÃ HIỂU
-                </button>
-              ) : (
-                <div className="text-slate-500 italic text-sm font-extrabold animate-pulse">Đang chờ {currentTurnName} đọc thẻ...</div>
-              )}
+
+              <div className="p-5 space-y-3.5">
+                {showMemeImg && (
+                  <img
+                    src={reaction.imageSrc}
+                    alt={reaction.mood}
+                    onError={() => setFailedCardImgSrc(reaction.imageSrc)}
+                    className="w-28 h-28 object-cover mx-auto rounded-xl border-2 border-slate-900 select-none pointer-events-none shadow-[0_3px_0_rgba(15,23,42,0.2)]"
+                  />
+                )}
+
+                {reaction.badgeText && (
+                  <div>
+                    <span
+                      className={`inline-flex items-center px-3 py-1 rounded-full border-2 font-display font-black text-xs tracking-wide shadow-[0_2px_0_rgba(15,23,42,0.12)] ${
+                        badgeClassMap[reaction.badgeTone]
+                      }`}
+                    >
+                      {reaction.badgeText}
+                    </span>
+                  </div>
+                )}
+
+                <div className="bg-inset-well p-4 rounded-xl text-sm font-extrabold leading-relaxed text-slate-800 italic">
+                  &ldquo;{activeCard.text}&rdquo;
+                </div>
+
+                {reaction.subtitle && (
+                  <p className="text-xs font-bold text-slate-600 leading-snug px-1">
+                    {reaction.subtitle}
+                  </p>
+                )}
+
+                {currentTurnId === currentPlayerId && !isSpectator ? (
+                  <button
+                    onClick={handleAcknowledgeCard}
+                    className={`btn-3d-base ${buttonToneClass} w-full py-3.5 text-sm flex items-center justify-center gap-2`}
+                  >
+                    <Check className="w-4 h-4" /> {reaction.buttonLabel}
+                  </button>
+                ) : (
+                  <div className="text-slate-500 italic text-xs font-extrabold animate-pulse pt-1">
+                    Đang chờ {currentTurnName} xác nhận...
+                  </div>
+                )}
+              </div>
+            </div>
+          </FlyingCardModal>
+        );
+      })()}
+
+      {/* ── Tax Deduction Modal (Thuế Thu Nhập / Thuế Xa Xỉ) ───────────────── */}
+      {taxPopup && (
+        <div className="absolute inset-0 z-[105] flex items-center justify-center bg-slate-950/60 backdrop-blur-sm p-4">
+          <div className="bg-modal-tactile rounded-2xl max-w-sm w-full overflow-hidden text-center relative">
+            <div className="bg-red-600 px-5 py-3.5 border-b-2 border-slate-900 text-white font-display font-extrabold text-xl uppercase tracking-wide flex items-center justify-center gap-2">
+              <Coins className="w-6 h-6 text-amber-300" /> {taxPopup.title}
+            </div>
+            <div className="p-6">
+              <img
+                src="/images/cry-2.jpeg"
+                alt="Nộp thuế"
+                className="w-32 h-32 object-contain mx-auto -mt-1 mb-3 rounded-xl select-none pointer-events-none drop-shadow-[0_4px_0_rgba(15,23,42,0.16)]"
+              />
+              <div className="bg-red-100 border-2 border-red-400 rounded-2xl p-4 text-center shadow-inner mb-5">
+                <div className="text-red-700 text-xs font-bold uppercase tracking-wider mb-1">Số tiền thuế phải nộp</div>
+                <div className="text-red-600 font-display font-black text-3xl">-${taxPopup.amount}</div>
+              </div>
+              <button
+                onClick={() => {
+                  const next = taxPopup.nextTurnId;
+                  setTaxPopup(null);
+                  setWaitingForAction(false);
+                  if (next) {
+                    setCurrentTurnId(next);
+                    if (next !== currentPlayerId) {
+                      socketService.endTurn(testSessionId, next);
+                    }
+                  }
+                }}
+                className="btn-3d-base btn-3d-ruby w-full py-3.5 text-base flex items-center justify-center gap-2"
+              >
+                <Check className="w-5 h-5" /> ĐÃ HIỂU, ĐÓNG LƯỢT
+              </button>
             </div>
           </div>
         </div>
       )}
 
       {/* ── Jail Options Modal ────────────────────────────────────────────── */}
-      {showJailOptions && currentTurnId && !isSpectator && (
+      {showJailOptions && currentTurnId === currentPlayerId && !isSpectator && (currentTurnPlayer?.jailTurns ?? 0) > 0 && (
         <div className="absolute inset-0 z-[100] flex items-center justify-center bg-slate-950/60 backdrop-blur-sm p-4">
           <div className="bg-modal-tactile rounded-2xl max-w-sm w-full overflow-hidden text-center relative">
             <div className="bg-red-600 px-5 py-3.5 border-b-2 border-slate-900 text-white font-display font-extrabold text-xl uppercase tracking-wide flex items-center justify-center gap-2">
               <ShieldAlert className="w-6 h-6 text-white" /> ĐANG Ở TÙ!
             </div>
-            <div className="p-6">
-              <div className="text-slate-600 text-xs font-bold mb-5">Bạn muốn thoát tù bằng cách nào?</div>
+            <div className="px-6 pt-5 pb-2 flex flex-col items-center">
+              <img
+                src="/images/cry-1.jpeg"
+                alt="Đang ở tù"
+                className="w-32 h-32 object-contain -mt-1 mb-2 rounded-xl select-none pointer-events-none drop-shadow-[0_4px_0_rgba(15,23,42,0.16)]"
+              />
+              <p className="text-slate-600 text-sm font-bold text-center">
+                Bạn muốn thoát tù bằng cách nào?
+              </p>
+            </div>
+            <div className="px-6 pb-6 pt-3">
               <div className="flex flex-col gap-3">
                 <button onClick={handlePayJailFine} disabled={currentTurnBalance < 50} className="btn-3d-base btn-3d-emerald w-full py-3.5 text-base flex items-center justify-center gap-2">
                   <Coins className="w-5 h-5 text-white" /> ĐÓNG PHẠT $50
@@ -1631,9 +2130,15 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
             ? Math.max(0, 2 - (modalOwnerRollCount - details.mortgagedAtRoll))
             : 0;
 
+        const isDetailsExpanded = showPropertyDetails || (isOpponentLand && rentPaidThisTurn > 0);
+
         return (
           <div className="absolute inset-0 z-[100] flex items-center justify-center bg-slate-950/60 backdrop-blur-sm p-4">
-            <div className="bg-modal-tactile rounded-2xl max-w-sm w-full overflow-hidden relative">
+            <div
+              className={`bg-modal-tactile rounded-2xl w-full overflow-hidden relative transition-all duration-200 ${
+                isDetailsExpanded ? 'max-w-lg' : 'max-w-sm'
+              }`}
+            >
               {/* Color bar */}
               {colorBar && <div className={`h-4 w-full ${colorBar} border-b-2 border-slate-900`} />}
 
@@ -1672,69 +2177,144 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
                     onClick={() => setShowPropertyDetails(!showPropertyDetails)}
                     className="w-full py-2 bg-inset-well hover:bg-[#ebe2d0] rounded-xl text-slate-700 text-xs font-bold transition-colors flex justify-center items-center gap-1.5 mb-2 cursor-pointer"
                   >
-                    {(showPropertyDetails || (isOpponentLand && rentPaidThisTurn > 0)) ? <><ChevronUp className="w-3.5 h-3.5" /> Ẩn chi tiết</> : <><ChevronDown className="w-3.5 h-3.5" /> Xem bảng giá tô</>}
+                    {isDetailsExpanded ? <><ChevronUp className="w-3.5 h-3.5" /> Ẩn chi tiết</> : <><ChevronDown className="w-3.5 h-3.5" /> Xem bảng giá tô</>}
                   </button>
 
-                  {(showPropertyDetails || (isOpponentLand && rentPaidThisTurn > 0)) && (
-                    <div className="space-y-1.5 text-xs bg-inset-well p-3.5 rounded-xl mt-2">
-                      {/* PROPERTY rent table */}
+                  {isDetailsExpanded && (
+                    <div className="bg-inset-well p-3 rounded-xl mt-2 space-y-2">
+                      {/* PROPERTY: 3 hàng ngang cân đối thay cho 9 dòng dọc */}
                       {cell.type === 'PROPERTY' && (() => {
-                        const getRowClass = (val: number | undefined) => {
-                          if (isOpponentLand && rentPaidThisTurn > 0 && val === rentPaidThisTurn) {
-                            return "flex justify-between bg-red-100 text-red-600 font-bold px-2 py-1 -mx-2 rounded-xl border border-red-300 animate-pulse";
+                        const getTileClass = (val: number | undefined, accentAmber = false) => {
+                          const isHit = isOpponentLand && rentPaidThisTurn > 0 && val === rentPaidThisTurn;
+                          if (isHit) {
+                            return 'rounded-lg px-2 py-1.5 text-center bg-red-100 border-2 border-red-500 text-red-700 shadow-[0_2px_0_rgba(220,38,38,0.25)]';
                           }
-                          return "flex justify-between text-slate-700";
+                          return `rounded-lg px-2 py-1.5 text-center bg-[#fffdf7] border border-[#d6cbb5] ${
+                            accentAmber ? 'text-amber-700' : 'text-slate-800'
+                          }`;
                         };
+
                         return (
                           <>
-                            <div className={getRowClass(cell.baseRent)}><span className="text-slate-500">Tô gốc</span><span className="font-bold">${cell.baseRent}</span></div>
-                            {cell.rentWithColorSet && <div className={getRowClass(cell.rentWithColorSet)}><span className="text-slate-500">Tô bộ màu</span><span className="font-bold text-amber-600">${cell.rentWithColorSet}</span></div>}
-                            {cell.rent1House && <div className={getRowClass(cell.rent1House)}><span className="text-slate-500">Tô (1 nhà)</span><span className="font-bold">${cell.rent1House}</span></div>}
-                            {cell.rent2Houses && <div className={getRowClass(cell.rent2Houses)}><span className="text-slate-500">Tô (2 nhà)</span><span className="font-bold">${cell.rent2Houses}</span></div>}
-                            {cell.rent3Houses && <div className={getRowClass(cell.rent3Houses)}><span className="text-slate-500">Tô (3 nhà)</span><span className="font-bold">${cell.rent3Houses}</span></div>}
-                            {cell.rent4Houses && <div className={getRowClass(cell.rent4Houses)}><span className="text-slate-500">Tô (4 nhà)</span><span className="font-bold">${cell.rent4Houses}</span></div>}
-                            {cell.rentHotel && <div className={getRowClass(cell.rentHotel)}><span>Tô (Khách sạn)</span><span className="font-bold text-amber-600">${cell.rentHotel}</span></div>}
-                            <div className="flex justify-between border-t border-sky-200 pt-1 mt-1"><span className="text-slate-500">Giá xây nhà</span><span className="font-bold text-amber-600">${cell.housePrice || 50}</span></div>
-                            <div className="flex justify-between"><span className="text-slate-500">Thế chấp</span><span className="font-bold text-slate-700">${mortgageValue}</span></div>
+                            {/* Hàng 1: Tô gốc & Bộ màu */}
+                            <div className="grid grid-cols-2 gap-2">
+                              <div className={getTileClass(cell.baseRent)}>
+                                <div className="text-[10px] font-bold uppercase tracking-wide opacity-75">Tô gốc</div>
+                                <div className="font-display font-black text-sm">${cell.baseRent}</div>
+                              </div>
+                              {cell.rentWithColorSet && (
+                                <div className={getTileClass(cell.rentWithColorSet, true)}>
+                                  <div className="text-[10px] font-bold uppercase tracking-wide opacity-75">Đủ bộ màu</div>
+                                  <div className="font-display font-black text-sm">${cell.rentWithColorSet}</div>
+                                </div>
+                              )}
+                            </div>
+
+                            {/* Hàng 2: 1 đến 4 nhà nằm ngang */}
+                            <div className="grid grid-cols-4 gap-1.5">
+                              {[
+                                { label: '1 nhà', val: cell.rent1House },
+                                { label: '2 nhà', val: cell.rent2Houses },
+                                { label: '3 nhà', val: cell.rent3Houses },
+                                { label: '4 nhà', val: cell.rent4Houses },
+                              ].map((tier) =>
+                                tier.val !== undefined ? (
+                                  <div key={tier.label} className={getTileClass(tier.val)}>
+                                    <div className="text-[10px] font-bold opacity-75">{tier.label}</div>
+                                    <div className="font-display font-black text-sm">${tier.val}</div>
+                                  </div>
+                                ) : null
+                              )}
+                            </div>
+
+                            {/* Hàng 3: Khách sạn + Giá xây nhà + Thế chấp */}
+                            <div className="grid grid-cols-3 gap-1.5 pt-1.5 border-t border-dashed border-[#d6cbb5]">
+                              {cell.rentHotel && (
+                                <div className={getTileClass(cell.rentHotel, true)}>
+                                  <div className="text-[10px] font-bold opacity-75">Khách sạn</div>
+                                  <div className="font-display font-black text-sm">${cell.rentHotel}</div>
+                                </div>
+                              )}
+                              <div className="rounded-lg px-2 py-1.5 text-center bg-[#faf6ec] border border-[#d6cbb5]">
+                                <div className="text-[10px] font-bold text-slate-500">Xây nhà</div>
+                                <div className="font-display font-black text-sm text-amber-700">
+                                  ${cell.housePrice || 50}
+                                </div>
+                              </div>
+                              <div className="rounded-lg px-2 py-1.5 text-center bg-[#faf6ec] border border-[#d6cbb5]">
+                                <div className="text-[10px] font-bold text-slate-500">Thế chấp</div>
+                                <div className="font-display font-black text-sm text-slate-700">${mortgageValue}</div>
+                              </div>
+                            </div>
                           </>
                         );
                       })()}
 
-                      {/* RAILROAD rent table */}
-                      {cell.type === 'RAILROAD' && (() => {
-                        const getRowClass = (val: number) => {
-                          if (isOpponentLand && rentPaidThisTurn > 0 && val === rentPaidThisTurn) {
-                            return "flex justify-between bg-red-100 text-red-600 font-bold px-2 py-1 -mx-2 rounded-xl border border-red-300 animate-pulse";
-                          }
-                          return "flex justify-between text-slate-700";
-                        };
-                        return (
-                          <>
-                            <div className={getRowClass(25)}><span className="text-slate-500">Tô (1 ga)</span><span className="font-bold">$25</span></div>
-                            <div className={getRowClass(50)}><span className="text-slate-500">Tô (2 ga)</span><span className="font-bold">$50</span></div>
-                            <div className={getRowClass(100)}><span className="text-slate-500">Tô (3 ga)</span><span className="font-bold">$100</span></div>
-                            <div className={getRowClass(200)}><span>Tô (4 ga)</span><span className="font-bold text-amber-600">$200</span></div>
-                            <div className="flex justify-between border-t border-sky-200 pt-1 mt-1"><span className="text-slate-500">Thế chấp</span><span className="font-bold text-slate-700">${mortgageValue}</span></div>
-                          </>
-                        );
-                      })()}
+                      {/* RAILROAD: 4 mức tô nằm gọn trên 1 hàng ngang */}
+                      {cell.type === 'RAILROAD' && (
+                        <>
+                          <div className="grid grid-cols-4 gap-1.5">
+                            {[
+                              { label: '1 ga', val: 25 },
+                              { label: '2 ga', val: 50 },
+                              { label: '3 ga', val: 100 },
+                              { label: '4 ga', val: 200 },
+                            ].map((tier) => {
+                              const isHit = isOpponentLand && rentPaidThisTurn > 0 && tier.val === rentPaidThisTurn;
+                              return (
+                                <div
+                                  key={tier.label}
+                                  className={`rounded-lg px-2 py-1.5 text-center ${
+                                    isHit
+                                      ? 'bg-red-100 border-2 border-red-500 text-red-700'
+                                      : 'bg-[#fffdf7] border border-[#d6cbb5] text-slate-800'
+                                  }`}
+                                >
+                                  <div className="text-[10px] font-bold opacity-75">{tier.label}</div>
+                                  <div className="font-display font-black text-sm">${tier.val}</div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                          <div className="flex justify-between items-center text-xs px-1 pt-1 border-t border-dashed border-[#d6cbb5]">
+                            <span className="font-bold text-slate-500">Giá thế chấp</span>
+                            <span className="font-display font-black text-slate-800">${mortgageValue}</span>
+                          </div>
+                        </>
+                      )}
 
-                      {/* UTILITY rent table */}
-                      {cell.type === 'UTILITY' && (() => {
-                        const getRowClass = (mult: number) => {
-                          if (isOpponentLand && (utilityRollPending?.multiplier === mult || utilityRollResult?.total && (utilityRollResult.amount / utilityRollResult.total) === mult)) {
-                            return "flex justify-between bg-red-100 text-red-600 font-bold px-2 py-1 -mx-2 rounded-xl border border-red-300 animate-pulse";
-                          }
-                          return "flex justify-between text-slate-700";
-                        };
-                        return (
-                          <>
-                            <div className={getRowClass(4)}><span className="text-slate-500">Tô (1 công ty)</span><span className="font-bold">xúc xắc × 4</span></div>
-                            <div className={getRowClass(10)}><span>Tô (2 công ty)</span><span className="font-bold text-amber-600">xúc xắc × 10</span></div>
-                            <div className="flex justify-between border-t border-sky-200 pt-1 mt-1"><span className="text-slate-500">Thế chấp</span><span className="font-bold text-slate-700">${mortgageValue}</span></div>
-                          </>
-                        );
-                      })()}
+                      {/* UTILITY: 1 hàng ngang gồm 2 hệ số & thế chấp */}
+                      {cell.type === 'UTILITY' && (
+                        <div className="grid grid-cols-3 gap-1.5">
+                          {[
+                            { label: '1 công ty', mult: 4, text: 'Xúc xắc × 4' },
+                            { label: '2 công ty', mult: 10, text: 'Xúc xắc × 10' },
+                          ].map((tier) => {
+                            const isHit =
+                              isOpponentLand &&
+                              (utilityRollPending?.multiplier === tier.mult ||
+                                (utilityRollResult?.total &&
+                                  utilityRollResult.amount / utilityRollResult.total === tier.mult));
+                            return (
+                              <div
+                                key={tier.label}
+                                className={`rounded-lg px-2 py-1.5 text-center ${
+                                  isHit
+                                    ? 'bg-red-100 border-2 border-red-500 text-red-700'
+                                    : 'bg-[#fffdf7] border border-[#d6cbb5] text-slate-800'
+                                }`}
+                              >
+                                <div className="text-[10px] font-bold opacity-75">{tier.label}</div>
+                                <div className="font-display font-black text-xs mt-0.5">{tier.text}</div>
+                              </div>
+                            );
+                          })}
+                          <div className="rounded-lg px-2 py-1.5 text-center bg-[#faf6ec] border border-[#d6cbb5]">
+                            <div className="text-[10px] font-bold text-slate-500">Thế chấp</div>
+                            <div className="font-display font-black text-sm text-slate-700">${mortgageValue}</div>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
@@ -1750,10 +2330,21 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
                 )}
 
                 {/* Rent paid (opponent's land) */}
-                {isOpponentLand && rentPaidThisTurn > 0 && (
-                  <div className="bg-red-100 border-2 border-red-400 rounded-2xl p-4 text-center shadow-inner">
-                    <div className="text-red-700 text-xs font-bold uppercase tracking-wider mb-1">Tiền tô phải nộp</div>
-                    <div className="text-red-600 font-display font-black text-3xl">-${rentPaidThisTurn}</div>
+                {isOpponentLand && !details?.isMortgaged && rentPaidThisTurn > 0 && (
+                  <div className="bg-red-50 border-2 border-red-400 rounded-2xl px-4 py-3 flex items-center justify-center gap-4">
+                    <img
+                      src="/images/cry-2.jpeg"
+                      alt="Bị thu tô"
+                      className="w-16 h-16 rounded-xl object-cover border-2 border-red-300 shrink-0 select-none pointer-events-none"
+                    />
+                    <div className="text-left">
+                      <div className="text-red-800 text-[11px] font-extrabold uppercase tracking-wider">
+                        Tiền tô phải nộp
+                      </div>
+                      <div className="text-red-600 font-display font-black text-3xl leading-tight">
+                        -${rentPaidThisTurn}
+                      </div>
+                    </div>
                   </div>
                 )}
 
@@ -1814,14 +2405,31 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
                   <div className="text-slate-500 italic text-center text-xs font-medium">Đang chờ {currentTurnName} tiếp tục...</div>
                 )}
 
-                {/* Opponent's land — pay rent */}
+                {/* Opponent's land — pay rent or mortgaged (free) */}
+                {isOpponentLand && (details?.isMortgaged || rentPaidThisTurn <= 0) && (
+                  <div className="bg-emerald-50 border-2 border-emerald-400 rounded-2xl p-3 text-center">
+                    <div className="text-emerald-800 text-xs font-extrabold uppercase tracking-wider">
+                      {details?.isMortgaged ? 'Đất đang thế chấp — Miễn tiền tô!' : 'Không cần nộp tiền tô'}
+                    </div>
+                  </div>
+                )}
                 {isOpponentLand && currentTurnId === currentPlayerId && !isSpectator && (
-                  <button onClick={handleAcknowledgeRent} className="btn-3d-base btn-3d-ruby w-full py-4 text-base mt-2 flex items-center justify-center gap-2">
-                    <Coins className="w-5 h-5 text-white" /> ĐÃ HIỂU, ĐÓNG LƯỢT
+                  <button
+                    onClick={handleAcknowledgeRent}
+                    className={`btn-3d-base w-full py-4 text-base mt-2 flex items-center justify-center gap-2 ${
+                      details?.isMortgaged || rentPaidThisTurn <= 0 ? 'btn-3d-emerald' : 'btn-3d-ruby'
+                    }`}
+                  >
+                    <Coins className="w-5 h-5 text-white" />{' '}
+                    {details?.isMortgaged || rentPaidThisTurn <= 0 ? 'TIẾP TỤC, ĐÓNG LƯỢT' : 'ĐÃ HIỂU, ĐÓNG LƯỢT'}
                   </button>
                 )}
                 {isOpponentLand && (currentTurnId !== currentPlayerId || isSpectator) && (
-                  <div className="text-slate-500 italic text-center text-xs font-medium">Đang chờ {currentTurnName} trả tiền...</div>
+                  <div className="text-slate-500 italic text-center text-xs font-medium">
+                    {details?.isMortgaged || rentPaidThisTurn <= 0
+                      ? `Đang chờ ${currentTurnName} tiếp tục...`
+                      : `Đang chờ ${currentTurnName} trả tiền...`}
+                  </div>
                 )}
               </div>
             </div>
@@ -1830,57 +2438,278 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
       })()}
 
 
-      {rentToast && (
-        <div className="absolute top-20 left-1/2 -translate-x-1/2 z-[110] bg-toast-tactile bg-red-600 text-white px-6 py-3 rounded-2xl animate-bounce flex items-center gap-3.5">
-          <Coins className="w-7 h-7 text-amber-300" />
-          <div>
-            <div className="font-display font-black text-lg tracking-wider uppercase leading-tight">Bị thu tô!</div>
-            <div className="font-bold text-sm text-red-100">Mất ${rentToast.amount}</div>
-          </div>
-        </div>
-      )}
+      {/* ── Floating Hover Tooltip (nằm ngoài không gian 3D để chữ luôn sắc nét) ── */}
+      {hoveredCell && !isDraggingBoard && !hasPrimaryModalOpen && (() => {
+        const cell = boardData.find((c) => c.position === hoveredCell.position);
+        if (!cell) return null;
+        const { owner, property } = getCellOwnershipInfo(cell.position);
+        const rentInfo = getCurrentRentInfo(cell, owner, property);
+        const dotColorMap: Record<string, string> = {
+          BROWN: 'bg-amber-800', LIGHT_BLUE: 'bg-sky-400', PINK: 'bg-pink-500',
+          ORANGE: 'bg-orange-500', RED: 'bg-red-600', YELLOW: 'bg-yellow-400',
+          GREEN: 'bg-emerald-600', DARK_BLUE: 'bg-blue-700',
+        };
+        const leftPos = typeof window !== 'undefined' ? Math.min(hoveredCell.x + 16, window.innerWidth - 260) : hoveredCell.x + 16;
+        const topPos = typeof window !== 'undefined' ? Math.min(hoveredCell.y + 16, window.innerHeight - 120) : hoveredCell.y + 16;
 
-      {passGoToast && (
-        <div className="absolute top-40 left-1/2 -translate-x-1/2 z-[110] bg-toast-tactile bg-emerald-600 text-white px-6 py-3 rounded-2xl animate-bounce flex items-center gap-3.5">
-          <Coins className="w-7 h-7 text-amber-300" />
-          <div>
-            <div className="font-display font-black text-lg tracking-wider uppercase leading-tight">Qua Ô Bắt Đầu!</div>
-            <div className="font-bold text-sm text-emerald-100">Nhận $200 thưởng</div>
-          </div>
-        </div>
-      )}
-
-      {actionToasts.length > 0 && (
-        <div className="absolute top-5 left-1/2 -translate-x-1/2 z-[120] flex flex-col gap-2 items-center pointer-events-none">
-          {actionToasts.map((toast) => (
-            <div
-              key={toast.id}
-              className={`bg-toast-tactile px-4 py-2.5 rounded-xl flex items-center gap-2.5 font-bold text-sm whitespace-nowrap ${
-                toast.type === 'success'
-                  ? 'bg-emerald-600 text-white'
-                  : toast.type === 'warning'
-                    ? 'bg-amber-400 text-slate-950'
-                    : toast.type === 'error'
-                      ? 'bg-red-600 text-white'
-                      : 'bg-[#fffdf7] text-slate-900'
-              }`}
-            >
-              <span>
-                {toast.type === 'success' ? (
-                  <CheckCircle2 className="w-4 h-4 text-white" />
-                ) : toast.type === 'warning' ? (
-                  <AlertTriangle className="w-4 h-4 text-slate-950" />
-                ) : toast.type === 'error' ? (
-                  <XCircle className="w-4 h-4 text-white" />
-                ) : (
-                  <Info className="w-4 h-4 text-sky-600" />
-                )}
-              </span>
-              <div>{toast.message}</div>
+        return (
+          <div
+            className="fixed z-[130] pointer-events-none bg-panel-tactile rounded-xl px-3.5 py-2.5 w-60"
+            style={{ left: `${Math.max(12, leftPos)}px`, top: `${Math.max(12, topPos)}px` }}
+          >
+            <div className="flex items-center gap-2">
+              {cell.color && (
+                <span className={`w-3 h-3 rounded-full border border-slate-900 shrink-0 ${dotColorMap[cell.color] || 'bg-slate-400'}`} />
+              )}
+              <span className="font-display font-black text-sm text-slate-900 truncate">{cell.name}</span>
             </div>
-          ))}
+            <div className="text-[11px] font-bold text-slate-600 mt-1">
+              {['PROPERTY', 'RAILROAD', 'UTILITY'].includes(cell.type) ? (
+                owner ? (
+                  <span className={property?.isMortgaged ? 'text-red-600' : 'text-slate-700'}>
+                    Chủ: <strong className="text-slate-950">{owner.user?.username || 'Ai đó'}</strong>
+                    {property?.isMortgaged && ' · Thế chấp'}
+                  </span>
+                ) : (
+                  <span className="text-emerald-700">Chưa có chủ</span>
+                )
+              ) : (
+                <span className="text-slate-500">Ô đặc biệt</span>
+              )}
+            </div>
+            {rentInfo.label && (
+              <div className="text-xs font-extrabold text-amber-800 mt-1 bg-inset-well px-2 py-1 rounded-lg">
+                {rentInfo.label}
+              </div>
+            )}
+          </div>
+        );
+      })()}
+
+      {/* ── Inspected Cell Modal (Tra cứu chi tiết ô đất — tách biệt với Property Modal lượt đi) ── */}
+      {inspectedCell && !hasPrimaryModalOpen && (() => {
+        const cell = inspectedCell;
+        const { owner, property } = getCellOwnershipInfo(cell.position);
+        const rentInfo = getCurrentRentInfo(cell, owner, property);
+        const colorMap: Record<string, string> = {
+          BROWN: 'bg-amber-800', LIGHT_BLUE: 'bg-sky-400', PINK: 'bg-pink-500',
+          ORANGE: 'bg-orange-500', RED: 'bg-red-600', YELLOW: 'bg-yellow-400',
+          GREEN: 'bg-emerald-600', DARK_BLUE: 'bg-blue-700',
+        };
+        const colorLabelMap: Record<string, string> = {
+          BROWN: 'Nâu', LIGHT_BLUE: 'Xanh Nhạt', PINK: 'Hồng',
+          ORANGE: 'Cam', RED: 'Đỏ', YELLOW: 'Vàng',
+          GREEN: 'Xanh Lá', DARK_BLUE: 'Xanh Đậm',
+        };
+        const colorBar = cell.color ? colorMap[cell.color] || 'bg-slate-500' : null;
+        const colorLabel = cell.color ? colorLabelMap[cell.color] || cell.color : null;
+        const mortgageValue = Math.floor((cell.price || 0) / 2);
+
+        return (
+          <div
+            className="fixed inset-0 z-[125] flex items-center justify-center bg-slate-950/55 backdrop-blur-sm p-4"
+            onClick={() => setInspectedCell(null)}
+          >
+            <div
+              className="bg-modal-tactile rounded-2xl max-w-sm w-full overflow-hidden relative"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {colorBar && <div className={`h-4 w-full ${colorBar} border-b-2 border-slate-900`} />}
+              <button
+                onClick={() => setInspectedCell(null)}
+                className="absolute top-3 right-3 w-8 h-8 rounded-full bg-white/90 border-2 border-slate-900 flex items-center justify-center text-slate-800 hover:bg-amber-100 cursor-pointer"
+                title="Đóng (Esc)"
+              >
+                <X className="w-4 h-4" />
+              </button>
+
+              <div className="p-6 space-y-4">
+                <div>
+                  <div className="text-slate-500 font-bold text-xs uppercase tracking-widest mb-1 flex items-center gap-1">
+                    {cell.type === 'UTILITY' ? (
+                      <><Zap className="w-3.5 h-3.5 text-amber-500 inline" /> Công Ty Tiện Ích</>
+                    ) : cell.type === 'RAILROAD' ? (
+                      <><Train className="w-3.5 h-3.5 text-cyan-600 inline" /> Ga Tàu</>
+                    ) : cell.type === 'PROPERTY' ? (
+                      <><Building2 className="w-3.5 h-3.5 text-emerald-600 inline" /> Khu Đất</>
+                    ) : (
+                      <><Info className="w-3.5 h-3.5 text-sky-600 inline" /> Ô Đặc Biệt</>
+                    )}
+                    {colorLabel && <span className="ml-2 text-slate-400">· {colorLabel}</span>}
+                  </div>
+                  <div className="font-display font-black text-2xl text-amber-600">{cell.name}</div>
+                </div>
+
+                {['PROPERTY', 'RAILROAD', 'UTILITY'].includes(cell.type) ? (
+                  <>
+                    <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
+                      {owner ? (
+                        <span className="inline-flex items-center gap-1 bg-inset-well px-2.5 py-1 rounded-lg text-slate-800">
+                          <Home className="w-3.5 h-3.5 text-emerald-600" />
+                          Chủ sở hữu: <strong>{owner.user?.username || 'Ai đó'}</strong>
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 bg-emerald-100 border border-emerald-400 px-2.5 py-1 rounded-lg text-emerald-800">
+                          Chưa có chủ
+                        </span>
+                      )}
+                      {property?.isMortgaged && (
+                        <span className="inline-flex items-center gap-1 bg-red-100 border border-red-400 px-2.5 py-1 rounded-lg text-red-700">
+                          <Lock className="w-3 h-3" /> Đang thế chấp
+                        </span>
+                      )}
+                      {property && !property.isMortgaged && (property.houses > 0 || property.hotels > 0) && (
+                        <span className="inline-flex items-center gap-1 bg-amber-100 border border-amber-400 px-2.5 py-1 rounded-lg text-amber-900">
+                          {property.hotels > 0 ? `${property.hotels} Khách sạn` : `${property.houses} Nhà`}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="border-t-2 border-dashed border-[#d6cbb5] pt-3 space-y-2">
+                      <div className="flex justify-between items-center">
+                        <span className="text-slate-500 text-xs font-bold uppercase tracking-wider">Giá niêm yết</span>
+                        <span className="font-display font-black text-emerald-700 text-2xl">${cell.price}</span>
+                      </div>
+
+                      <div className="space-y-1.5 text-xs bg-inset-well p-3.5 rounded-xl">
+                        {cell.type === 'PROPERTY' && (() => {
+                          const rowCls = (val?: number) =>
+                            owner && !property?.isMortgaged && rentInfo.highlightRow === val
+                              ? 'flex justify-between bg-amber-200/80 text-amber-950 font-extrabold px-2 py-0.5 -mx-2 rounded-lg'
+                              : 'flex justify-between text-slate-700';
+                          return (
+                            <>
+                              <div className={rowCls(cell.baseRent)}><span className="text-slate-500">Tô gốc</span><span className="font-bold">${cell.baseRent}</span></div>
+                              {cell.rentWithColorSet && <div className={rowCls(cell.rentWithColorSet)}><span className="text-slate-500">Tô đủ bộ màu</span><span className="font-bold text-amber-700">${cell.rentWithColorSet}</span></div>}
+                              {cell.rent1House && <div className={rowCls(cell.rent1House)}><span className="text-slate-500">Tô (1 nhà)</span><span className="font-bold">${cell.rent1House}</span></div>}
+                              {cell.rent2Houses && <div className={rowCls(cell.rent2Houses)}><span className="text-slate-500">Tô (2 nhà)</span><span className="font-bold">${cell.rent2Houses}</span></div>}
+                              {cell.rent3Houses && <div className={rowCls(cell.rent3Houses)}><span className="text-slate-500">Tô (3 nhà)</span><span className="font-bold">${cell.rent3Houses}</span></div>}
+                              {cell.rent4Houses && <div className={rowCls(cell.rent4Houses)}><span className="text-slate-500">Tô (4 nhà)</span><span className="font-bold">${cell.rent4Houses}</span></div>}
+                              {cell.rentHotel && <div className={rowCls(cell.rentHotel)}><span className="text-slate-500">Tô (Khách sạn)</span><span className="font-bold text-amber-700">${cell.rentHotel}</span></div>}
+                              <div className="flex justify-between border-t border-[#d6cbb5] pt-1.5 mt-1.5"><span className="text-slate-500">Giá xây nhà</span><span className="font-bold text-amber-700">${cell.housePrice || 50}</span></div>
+                              <div className="flex justify-between"><span className="text-slate-500">Thế chấp (50%)</span><span className="font-bold text-slate-700">${mortgageValue}</span></div>
+                            </>
+                          );
+                        })()}
+
+                        {cell.type === 'RAILROAD' && (() => {
+                          const rowCls = (val: number) =>
+                            owner && !property?.isMortgaged && rentInfo.highlightRow === val
+                              ? 'flex justify-between bg-amber-200/80 text-amber-950 font-extrabold px-2 py-0.5 -mx-2 rounded-lg'
+                              : 'flex justify-between text-slate-700';
+                          return (
+                            <>
+                              <div className={rowCls(25)}><span className="text-slate-500">Tô (1 ga)</span><span className="font-bold">$25</span></div>
+                              <div className={rowCls(50)}><span className="text-slate-500">Tô (2 ga)</span><span className="font-bold">$50</span></div>
+                              <div className={rowCls(100)}><span className="text-slate-500">Tô (3 ga)</span><span className="font-bold">$100</span></div>
+                              <div className={rowCls(200)}><span className="text-slate-500">Tô (4 ga)</span><span className="font-bold text-amber-700">$200</span></div>
+                              <div className="flex justify-between border-t border-[#d6cbb5] pt-1.5 mt-1.5"><span className="text-slate-500">Thế chấp (50%)</span><span className="font-bold text-slate-700">${mortgageValue}</span></div>
+                            </>
+                          );
+                        })()}
+
+                        {cell.type === 'UTILITY' && (() => {
+                          const rowCls = (val: number) =>
+                            owner && !property?.isMortgaged && rentInfo.highlightRow === val
+                              ? 'flex justify-between bg-amber-200/80 text-amber-950 font-extrabold px-2 py-0.5 -mx-2 rounded-lg'
+                              : 'flex justify-between text-slate-700';
+                          return (
+                            <>
+                              <div className={rowCls(4)}><span className="text-slate-500">Tô (1 công ty)</span><span className="font-bold">xúc xắc × 4</span></div>
+                              <div className={rowCls(10)}><span className="text-slate-500">Tô (2 công ty)</span><span className="font-bold text-amber-700">xúc xắc × 10</span></div>
+                              <div className="flex justify-between border-t border-[#d6cbb5] pt-1.5 mt-1.5"><span className="text-slate-500">Thế chấp (50%)</span><span className="font-bold text-slate-700">${mortgageValue}</span></div>
+                            </>
+                          );
+                        })()}
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  <div className="bg-inset-well rounded-xl p-4 text-sm font-bold text-slate-700">
+                    {rentInfo.label || 'Ô sự kiện đặc biệt trên bàn cờ.'}
+                  </div>
+                )}
+
+                <button
+                  onClick={() => setInspectedCell(null)}
+                  className="btn-3d-base btn-3d-slate w-full py-3 text-sm"
+                >
+                  ĐÓNG
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Banner cười vui khi nhận tiền tô / dịch vụ từ người chơi khác */}
+      {laughBanner && (
+        <div className="absolute top-5 left-1/2 -translate-x-1/2 z-[125] pointer-events-none">
+          <div
+            key={laughBanner.id}
+            className="bg-modal-tactile animate-toast-pop rounded-2xl px-4 py-2.5 flex items-center gap-3 bg-emerald-50 border-emerald-700"
+          >
+            <img
+              src="/images/laugh.jpg"
+              alt="Nhận tiền từ người chơi khác"
+              className="w-12 h-12 rounded-xl object-cover border-2 border-emerald-700 shrink-0"
+            />
+            <div className="text-left">
+              <div className="text-xs font-extrabold text-slate-800 whitespace-nowrap">
+                {laughBanner.text}
+              </div>
+              <div className="font-display font-black text-xl text-emerald-700 leading-tight">
+                +${laughBanner.amount.toLocaleString()}
+              </div>
+            </div>
+          </div>
         </div>
       )}
+
+      {/* Thanh thông báo đơn duy nhất — không bao giờ chồng lớp */}
+      {liveToast && (
+        <div className="absolute top-5 left-1/2 -translate-x-1/2 z-[120] pointer-events-none">
+          <div
+            key={liveToast.id}
+            className={`bg-toast-tactile animate-toast-pop px-4 py-2.5 rounded-xl flex items-center gap-2.5 font-bold text-sm whitespace-nowrap ${
+              liveToast.type === 'success'
+                ? 'bg-emerald-600 text-white'
+                : liveToast.type === 'warning'
+                  ? 'bg-amber-400 text-slate-950'
+                  : liveToast.type === 'error'
+                    ? 'bg-red-600 text-white'
+                    : 'bg-[#fffdf7] text-slate-900'
+            }`}
+          >
+            <span>
+              {liveToast.type === 'success' ? (
+                <CheckCircle2 className="w-4 h-4 text-white" />
+              ) : liveToast.type === 'warning' ? (
+                <AlertTriangle className="w-4 h-4 text-slate-950" />
+              ) : liveToast.type === 'error' ? (
+                <XCircle className="w-4 h-4 text-white" />
+              ) : (
+                <Info className="w-4 h-4 text-sky-600" />
+              )}
+            </span>
+            <div>{liveToast.message}</div>
+          </div>
+        </div>
+      )}
+
+      {/* Nhật ký 10 hành động gần nhất ở góc dưới trái */}
+      <ActivityLogPanel
+        logs={activityLogs}
+        isOpen={isLogOpen}
+        unreadCount={unreadLogCount}
+        onToggle={() => {
+          setIsLogOpen((prev) => {
+            const next = !prev;
+            if (next) setUnreadLogCount(0);
+            return next;
+          });
+        }}
+      />
 
 
       <AuctionModal

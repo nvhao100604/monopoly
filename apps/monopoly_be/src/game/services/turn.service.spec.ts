@@ -207,4 +207,141 @@ describe('TurnService', () => {
       ]);
     });
   });
+
+  describe('rollAndMove — đáp vào ô đất đang thế chấp của đối thủ', () => {
+    it('trả rentPaid=0, needsUtilityRoll=false và chuyển thẳng boardState sang WAITING_ROLL với nextTurnId', async () => {
+      engine.rollDice.mockReturnValue({
+        dice1: 1,
+        dice2: 2,
+        total: 3,
+        isDouble: false,
+      });
+      tx.player.findUnique.mockResolvedValue({
+        id: playerId,
+        gameSessionId,
+        position: 0,
+        balance: 1000,
+        jailTurns: 0,
+        doublesCount: 0,
+        rollCount: 2,
+      });
+      tx.boardState.findUnique.mockResolvedValue({
+        gameSessionId,
+        currentTurnId: playerId,
+        state: 'WAITING_ROLL',
+      });
+      tx.property.findUnique.mockResolvedValue({
+        id: 'prop-3',
+        ownerId: 'player-2',
+        isMortgaged: true,
+        mortgagedAtRoll: 1,
+        houses: 0,
+        hotels: 0,
+      });
+
+      const result = await service.rollAndMove(gameSessionId, playerId);
+
+      expect(result.propertyOwnerId).toBe('player-2');
+      expect(result.propertyDetails).toEqual({
+        houses: 0,
+        hotels: 0,
+        isMortgaged: true,
+        mortgagedAtRoll: 1,
+      });
+      expect(result.rentPaid).toBe(0);
+      expect(result.player.balance).toBe(1000);
+      expect(result.needsUtilityRoll).toBe(false);
+      expect(result.nextTurnId).toBe('player-2');
+      expect(tx.boardState.update).toHaveBeenCalledWith({
+        where: { gameSessionId },
+        data: {
+          currentTurnId: 'player-2',
+          state: 'WAITING_ROLL',
+          pendingActionData: null,
+        },
+      });
+    });
+  });
+
+  describe('rollAndMove — đổ đúp 3 lần liên tiếp bị vào tù', () => {
+    it('trả wentToJailByDoubles=true, isGoToJail=true, chuyển về ô 10 và đổi lượt sang người kế tiếp', async () => {
+      engine.rollDice.mockReturnValue({
+        dice1: 4,
+        dice2: 4,
+        total: 8,
+        isDouble: true,
+      });
+      tx.player.findUnique.mockResolvedValue({
+        id: playerId,
+        gameSessionId,
+        position: 15,
+        balance: 1000,
+        jailTurns: 0,
+        doublesCount: 2,
+        rollCount: 3,
+      });
+      tx.boardState.findUnique.mockResolvedValue({
+        gameSessionId,
+        currentTurnId: playerId,
+        state: 'WAITING_ROLL',
+      });
+
+      const result = await service.rollAndMove(gameSessionId, playerId);
+
+      expect(result.wentToJailByDoubles).toBe(true);
+      expect(result.isGoToJail).toBe(true);
+      expect(result.player.position).toBe(10);
+      expect(result.player.jailTurns).toBe(1);
+      expect(result.nextTurnId).toBe('player-2');
+      expect(tx.boardState.update).toHaveBeenCalledWith({
+        where: { gameSessionId },
+        data: {
+          currentTurnId: 'player-2',
+          state: 'WAITING_ROLL',
+          pendingActionData: null,
+        },
+      });
+    });
+  });
+
+  describe('rollAndMove — đáp vào ô 10 (JAIL / Thăm Tù)', () => {
+    it('chỉ là Thăm Tù (jailTurns giữ nguyên 0, isGoToJail=false) và chuyển lượt bình thường', async () => {
+      engine.rollDice.mockReturnValue({
+        dice1: 1,
+        dice2: 2,
+        total: 3,
+        isDouble: false,
+      });
+      tx.player.findUnique.mockResolvedValue({
+        id: playerId,
+        gameSessionId,
+        position: 7,
+        balance: 1000,
+        jailTurns: 0,
+        doublesCount: 0,
+        rollCount: 1,
+      });
+      tx.boardState.findUnique.mockResolvedValue({
+        gameSessionId,
+        currentTurnId: playerId,
+        state: 'WAITING_ROLL',
+      });
+
+      const result = await service.rollAndMove(gameSessionId, playerId);
+
+      expect(result.player.position).toBe(10);
+      expect(result.player.jailTurns).toBe(0);
+      expect(result.isGoToJail).toBe(false);
+      expect(result.forceStayInJail).toBe(false);
+      expect(result.nextTurnId).toBe('player-2');
+      expect(tx.boardState.update).toHaveBeenCalledWith({
+        where: { gameSessionId },
+        data: {
+          currentTurnId: 'player-2',
+          state: 'WAITING_ROLL',
+          pendingActionData: null,
+        },
+      });
+    });
+  });
 });

@@ -7,8 +7,14 @@ export default class BootScene extends Phaser.Scene {
   }
 
   preload() {
-    const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000';
-    this.load.json('boardData', `${apiUrl}/game/board`);
+    const apiUrl = (
+      process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000'
+    ).replace(/\/+$/, '');
+    this.load.json('boardData', `${apiUrl}/game/board`, undefined, {
+      responseType: 'text',
+      header: 'ngrok-skip-browser-warning',
+      headerValue: 'true',
+    });
   }
 
   create() {

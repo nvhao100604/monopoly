@@ -10,7 +10,6 @@ import {
   Flag,
   AlertCircle,
   Clock,
-  Eye,
 } from 'lucide-react';
 
 interface AuctionModalProps {
@@ -209,57 +208,41 @@ export const AuctionModal: React.FC<AuctionModalProps> = ({
               </div>
             </>
           ) : (
-            <div className="pt-3 border-t-2 border-dashed border-[#d6cbb5]">
-              <div className="bg-inset-well rounded-xl p-4 text-center space-y-3">
-                <div className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-amber-300 border-2 border-slate-900 shadow-[0_2px_0_#0f172a] mx-auto">
-                  {isSpectator ? (
-                    <Eye className="w-5 h-5 text-slate-950" />
-                  ) : (
-                    <Clock className="w-5 h-5 text-slate-950 animate-pulse" />
-                  )}
-                </div>
-
-                <div className="space-y-1">
-                  <p className="font-display font-extrabold text-base text-slate-900">
-                    Đang đợi các người chơi khác đấu giá...
-                  </p>
-                  <p className="text-xs font-semibold text-slate-600 leading-relaxed">
-                    {isDecliner
-                      ? 'Bạn đã từ chối mua ô đất này. Phiên đấu giá sẽ tự đóng khi có người trúng hoặc tất cả rút lui.'
-                      : isSpectator
-                        ? 'Bạn đang theo dõi diễn biến phiên đấu giá hiện tại.'
-                        : 'Bạn đã rút lui khỏi phiên đấu giá này. Đang chờ kết quả từ những người còn lại.'}
-                  </p>
-                </div>
-
-                {activeBidders.length > 0 && (
-                  <div className="pt-2 border-t border-[#d6cbb5] space-y-2">
-                    <p className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
-                      Đang tham gia ({activeBidders.length})
-                    </p>
-                    <div className="flex flex-wrap items-center justify-center gap-1.5">
-                      {activeBidders.map((bidderId) => {
-                        const isActing = bidderId === currentBidderId;
-                        return (
-                          <span
-                            key={bidderId}
-                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-extrabold border ${
-                              isActing
-                                ? 'bg-amber-300 border-slate-900 text-slate-950 shadow-[0_2px_0_#0f172a]'
-                                : 'bg-[#fffdf7] border-[#d6cbb5] text-slate-700'
-                            }`}
-                          >
-                            {isActing && (
-                              <span className="w-2 h-2 rounded-full bg-emerald-600 border border-slate-900 animate-pulse" />
-                            )}
-                            <span>{getPlayerName(bidderId)}</span>
-                          </span>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
+            <div className="pt-1 text-center space-y-3">
+              <div className="inline-flex items-center gap-2 text-slate-700 font-bold text-sm">
+                <Clock className="w-4 h-4 text-amber-600 animate-pulse shrink-0" />
+                <span>
+                  Đang chờ <strong className="text-slate-950">{currentBidderName}</strong> ra giá...
+                </span>
               </div>
+
+              {activeBidders.length > 0 && (
+                <div className="flex flex-wrap items-center justify-center gap-1.5">
+                  {activeBidders.map((bidderId) => {
+                    const isActing = bidderId === currentBidderId;
+                    return (
+                      <span
+                        key={bidderId}
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-extrabold ${
+                          isActing
+                            ? 'bg-amber-300 border-2 border-slate-900 text-slate-950'
+                            : 'bg-[#f3ede0] text-slate-600'
+                        }`}
+                      >
+                        <span>{getPlayerName(bidderId)}</span>
+                      </span>
+                    );
+                  })}
+                </div>
+              )}
+
+              <p className="text-xs font-medium text-slate-500">
+                {isDecliner
+                  ? 'Bạn đã bỏ qua quyền mua ô đất này'
+                  : isSpectator
+                    ? 'Đang theo dõi phiên đấu giá'
+                    : 'Bạn đã rút lui khỏi phiên đấu giá'}
+              </p>
             </div>
           )}
         </div>

@@ -164,13 +164,51 @@ export class PropertyService {
       const prop = await tx.property.findUnique({
         where: { gameSessionId_position: { gameSessionId, position } },
       });
+      const boardState = await tx.boardState.findUnique({
+        where: { gameSessionId },
+      });
+      let nextTurnId = boardState?.currentTurnId ?? null;
+      if (boardState?.pendingActionData) {
+        try {
+          const actionData = JSON.parse(boardState.pendingActionData) as {
+            nextTurnId?: string;
+          };
+          if (actionData.nextTurnId) nextTurnId = actionData.nextTurnId;
+        } catch {
+          // ignore
+        }
+      }
+
+      const owner = prop?.ownerId
+        ? await tx.player.findUnique({ where: { id: prop.ownerId } })
+        : null;
+
       if (
         !prop ||
         !prop.ownerId ||
         prop.ownerId === playerId ||
-        prop.isMortgaged
+        prop.isMortgaged ||
+        !owner ||
+        owner.isBankrupt
       ) {
-        throw new Error('Ô không cần đóng tiền tô');
+        if (boardState && boardState.state !== 'WAITING_ROLL') {
+          await tx.boardState.update({
+            where: { gameSessionId },
+            data: {
+              currentTurnId: nextTurnId,
+              state: 'WAITING_ROLL',
+              pendingActionData: null,
+            },
+          });
+        }
+        return {
+          rentAmount: 0,
+          payerNewBalance: player.balance,
+          ownerNewBalance: owner?.balance ?? 0,
+          ownerId: prop?.ownerId ?? null,
+          nextTurnId,
+          skipped: true,
+        };
       }
 
       const cell = BOARD_CELLS[position];
@@ -204,47 +242,43 @@ export class PropertyService {
         data: { balance: player.balance - rentAmount },
       });
 
-      const owner = await tx.player.findUnique({ where: { id: prop.ownerId } });
-      if (owner) {
-        await tx.player.update({
-          where: { id: owner.id },
-          data: { balance: owner.balance + rentAmount },
-        });
-      }
-
-      const boardState = await tx.boardState.findUnique({
-        where: { gameSessionId },
+      await tx.player.update({
+        where: { id: owner.id },
+        data: { balance: owner.balance + rentAmount },
       });
-      let nextTurnId = boardState?.currentTurnId ?? null;
-      if (boardState?.pendingActionData) {
-        try {
-          const actionData = JSON.parse(boardState.pendingActionData) as {
-            nextTurnId?: string;
-          };
-          if (actionData.nextTurnId) nextTurnId = actionData.nextTurnId;
-        } catch {
-          // ignore
-        }
+
+      if (boardState && boardState.state !== 'WAITING_ROLL') {
+        await tx.boardState.update({
+          where: { gameSessionId },
+          data: {
+            currentTurnId: nextTurnId,
+            state: 'WAITING_ROLL',
+            pendingActionData: null,
+          },
+        });
       }
 
       return {
         rentAmount,
         payerNewBalance: updatedPayer.balance,
-        ownerNewBalance: (owner?.balance ?? 0) + rentAmount,
+        ownerNewBalance: owner.balance + rentAmount,
         ownerId: prop.ownerId,
         nextTurnId,
+        skipped: false,
       };
     });
 
-    void this.ledger.flush([
-      {
-        gameSessionId,
-        fromPlayerId: playerId,
-        toPlayerId: result.ownerId,
-        amount: result.rentAmount,
-        reason: 'PAY_RENT',
-      },
-    ]);
+    if (!result.skipped && result.rentAmount > 0 && result.ownerId) {
+      void this.ledger.flush([
+        {
+          gameSessionId,
+          fromPlayerId: playerId,
+          toPlayerId: result.ownerId,
+          amount: result.rentAmount,
+          reason: 'PAY_RENT',
+        },
+      ]);
+    }
 
     return result;
   }
@@ -261,7 +295,12 @@ export class PropertyService {
       const prop = await tx.property.findUnique({
         where: { gameSessionId_position: { gameSessionId, position } },
       });
-      if (!prop || !prop.ownerId || prop.ownerId === playerId) {
+      if (
+        !prop ||
+        !prop.ownerId ||
+        prop.ownerId === playerId ||
+        prop.isMortgaged
+      ) {
         throw new Error('Ô này không cần tính tiền tô');
       }
 
@@ -297,6 +336,7 @@ export class PropertyService {
         multiplier,
         ownerId: prop.ownerId,
         newBalance: updatedPlayer.balance,
+        ownerNewBalance: (owner?.balance ?? 0) + rentAmount,
       };
     });
 

@@ -911,3 +911,136 @@ button:disabled.btn-3d-slate {
   }
 }
 
+
+/* ─── Balance Delta & Countdown Highlight Effects ────────────────────────── */
+@keyframes balanceDeltaFloat {
+  0% {
+    opacity: 0;
+    transform: translateY(6px) scale(0.65);
+  }
+  18% {
+    opacity: 1;
+    transform: translateY(-10px) scale(1.12);
+  }
+  42% {
+    opacity: 1;
+    transform: translateY(-16px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-38px) scale(0.92);
+  }
+}
+
+@keyframes balanceDeductShake {
+  0%, 100% {
+    transform: translateX(0);
+  }
+  20% {
+    transform: translateX(-4px);
+  }
+  40% {
+    transform: translateX(4px);
+  }
+  60% {
+    transform: translateX(-2px);
+  }
+  80% {
+    transform: translateX(2px);
+  }
+}
+
+@keyframes balanceGainPulse {
+  0% {
+    transform: scale(1);
+  }
+  35% {
+    transform: scale(1.12);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes toastPopIn {
+  0% {
+    opacity: 0;
+    transform: translateY(-10px) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-balance-delta {
+  animation: balanceDeltaFloat 1.45s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-balance-deduct {
+  animation: balanceDeductShake 0.36s ease-in-out;
+}
+
+.animate-balance-gain {
+  animation: balanceGainPulse 0.4s cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+
+.animate-toast-pop {
+  animation: toastPopIn 0.22s cubic-bezier(0.2, 0.9, 0.3, 1) forwards;
+}
+
+/* ─── Flying Chance / Community Chest Card Reveal (3D Curve & Flip) ──────── */
+.flying-card-stage {
+  perspective: 1200px;
+}
+
+.flying-card-inner {
+  display: grid;
+  transform-style: preserve-3d;
+  transition: transform 0.52s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+.flying-card-face {
+  grid-area: 1 / 1;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.flying-card-front {
+  transform: rotateY(180deg);
+}
+
+.flying-card-back {
+  transform: rotateY(0deg);
+}
+
+/* Nảy nhẹ về phía người xem trong khoảnh khắc lật mặt thẻ */
+@keyframes cardFlipPop {
+  0% {
+    transform: scale(1);
+  }
+  45% {
+    transform: scale(1.07);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes backdropFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.animate-card-flip-pop {
+  animation: cardFlipPop 0.52s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-backdrop-fade {
+  animation: backdropFadeIn 0.42s ease-out forwards;
+}

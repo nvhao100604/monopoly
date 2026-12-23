@@ -8,6 +8,8 @@ interface Board3DPiecesLayerProps {
   rotX?: number;
   rotZ?: number;
   pendingDicePlayerId?: string | null;
+  onCellHover?: (position: number | null, clientX: number, clientY: number) => void;
+  onCellClick?: (position: number) => void;
 }
 
 // Bảng 8 màu nhân vật khớp tuyệt đối với PlayerScoreboard.tsx
@@ -180,7 +182,15 @@ function VoxelBox({
   );
 }
 
-function House3D({ offsetX }: { offsetX: number }) {
+function House3D({
+  offsetX,
+  roofColor,
+  roofDarkColor,
+}: {
+  offsetX: number;
+  roofColor: string;
+  roofDarkColor: string;
+}) {
   return (
     <div
       className="animate-build-pop"
@@ -200,7 +210,7 @@ function House3D({ offsetX }: { offsetX: number }) {
         h={9}
         z={0}
         wallColor="#fef9ec"
-        topColor="#15803d"
+        topColor={roofDarkColor}
         frontContent={
           <div className="house-front-facade">
             <span className="house-door" />
@@ -213,15 +223,27 @@ function House3D({ offsetX }: { offsetX: number }) {
       <div className="house-gable house-gable-east" />
       <div className="house-gable house-gable-west" />
 
-      {/* Hai mái dốc xanh lá giao đỉnh tam giác */}
-      <div className="house-roof-slope house-roof-south" />
-      <div className="house-roof-slope house-roof-north" />
+      {/* Hai mái dốc đồng màu với người chơi giao đỉnh tam giác */}
+      <div
+        className="house-roof-slope house-roof-south"
+        style={{ backgroundColor: roofColor, borderColor: '#1e293b' }}
+      />
+      <div
+        className="house-roof-slope house-roof-north"
+        style={{ backgroundColor: roofDarkColor, borderColor: '#1e293b' }}
+      />
     </div>
   );
 }
 
-// Khách sạn 3D đỏ thẫm cao tầng có viền mái vàng
-function Hotel3D() {
+// Khách sạn 3D cao tầng đồng màu người chơi kèm viền mái vàng
+function Hotel3D({
+  wallColor,
+  topColor,
+}: {
+  wallColor: string;
+  topColor: string;
+}) {
   return (
     <div
       className="animate-build-pop"
@@ -239,14 +261,14 @@ function Hotel3D() {
         d={14}
         h={20}
         z={0}
-        wallColor="#dc2626"
-        topColor="#b91c1c"
+        wallColor={wallColor}
+        topColor={topColor}
         wallClassName="hotel-wall-pattern"
       />
       {/* Tầng thượng viền vàng */}
       <VoxelBox w={26} d={16} h={4} z={20} wallColor="#f59e0b" topColor="#fbbf24" />
       {/* Chóp mái */}
-      <VoxelBox w={12} d={8} h={4} z={24} wallColor="#b91c1c" topColor="#ef4444" />
+      <VoxelBox w={12} d={8} h={4} z={24} wallColor={topColor} topColor={wallColor} />
     </div>
   );
 }
@@ -503,8 +525,11 @@ export const Board3DPiecesLayer: React.FC<Board3DPiecesLayerProps> = ({
   rotX = 46,
   rotZ = 0,
   pendingDicePlayerId = null,
+  onCellHover,
+  onCellClick,
 }) => {
   const activePlayers = players.filter((p) => p.role !== 'SPECTATOR');
+  const cellPointerDownRef = useRef<{ x: number; y: number } | null>(null);
 
   const [visualPositions, setVisualPositions] = useState<Record<string, number>>({});
   const [hopTicks, setHopTicks] = useState<Record<string, number>>({});
@@ -533,9 +558,14 @@ export const Board3DPiecesLayer: React.FC<Board3DPiecesLayerProps> = ({
     };
   }, []);
 
-  const spawnGoEffect = () => {
+  const spawnGoEffect = (pid?: string, didPassGo?: boolean) => {
     const id = `${Date.now()}-${Math.random()}`;
     setGoEffects((prev) => [...prev, { id }]);
+    if (pid && didPassGo) {
+      window.dispatchEvent(
+        new CustomEvent('playerSteppedOnGo', { detail: { playerId: pid } }),
+      );
+    }
     const timer = setTimeout(() => {
       setGoEffects((prev) => prev.filter((item) => item.id !== id));
     }, 2100);
@@ -662,7 +692,7 @@ export const Board3DPiecesLayer: React.FC<Board3DPiecesLayerProps> = ({
           data.passedGo !== false
         ) {
           goEffectTriggered = true;
-          spawnGoEffect();
+          spawnGoEffect(pid, Boolean(data.passedGo));
         }
       };
 
@@ -712,7 +742,7 @@ export const Board3DPiecesLayer: React.FC<Board3DPiecesLayerProps> = ({
 
       if (!goEffectTriggered && !isGoToJail && !isMoveBack && data.passedGo) {
         goEffectTriggered = true;
-        spawnGoEffect();
+        spawnGoEffect(pid, true);
       }
 
       if (!data.skipDoneEvent) {
@@ -752,15 +782,24 @@ export const Board3DPiecesLayer: React.FC<Board3DPiecesLayerProps> = ({
     return () => window.removeEventListener('startPlayerMove', handleStartMove);
   }, []);
 
-  // Gom toàn bộ các ô đang có nhà hoặc khách sạn từ danh sách người chơi
-  const builtProperties: Array<{ position: number; houses: number; hotels: number }> = [];
-  activePlayers.forEach((p) => {
+  // Gom toàn bộ các ô đang có nhà hoặc khách sạn kèm màu của chủ sở hữu
+  const builtProperties: Array<{
+    position: number;
+    houses: number;
+    hotels: number;
+    bodyColor: string;
+    capColor: string;
+  }> = [];
+  activePlayers.forEach((p, index) => {
+    const palette = PAWN_PALETTE[index % PAWN_PALETTE.length];
     (p.properties || []).forEach((prop: any) => {
       if ((prop.houses || 0) > 0 || (prop.hotels || 0) > 0) {
         builtProperties.push({
           position: prop.position,
           houses: prop.houses || 0,
           hotels: prop.hotels || 0,
+          bodyColor: palette.body,
+          capColor: palette.cap,
         });
       }
     });
@@ -768,6 +807,50 @@ export const Board3DPiecesLayer: React.FC<Board3DPiecesLayerProps> = ({
 
   return (
     <div className="diorama-pieces-layer">
+      {/* 0. Lớp vùng tương tác 40 ô (Hover + Click, không cản trở kéo xoay bàn cờ) */}
+      {(onCellHover || onCellClick) && (
+        <div
+          style={{
+            position: 'absolute',
+            inset: 0,
+            transform: 'translateZ(0.8px)',
+            pointerEvents: 'none',
+          }}
+        >
+          {Array.from({ length: 40 }).map((_, pos) => {
+            const b = getCellBounds(pos);
+            return (
+              <div
+                key={`hitbox-${pos}`}
+                className="pointer-events-auto cursor-pointer transition-colors hover:bg-amber-300/20"
+                style={{
+                  position: 'absolute',
+                  left: `${b.x}px`,
+                  top: `${b.y}px`,
+                  width: `${b.w}px`,
+                  height: `${b.h}px`,
+                }}
+                onMouseEnter={(e) => onCellHover?.(pos, e.clientX, e.clientY)}
+                onMouseMove={(e) => onCellHover?.(pos, e.clientX, e.clientY)}
+                onMouseLeave={() => onCellHover?.(null, 0, 0)}
+                onMouseDown={(e) => {
+                  cellPointerDownRef.current = { x: e.clientX, y: e.clientY };
+                }}
+                onMouseUp={(e) => {
+                  const down = cellPointerDownRef.current;
+                  cellPointerDownRef.current = null;
+                  if (!down) return;
+                  const dist = Math.hypot(e.clientX - down.x, e.clientY - down.y);
+                  if (dist < 6) {
+                    onCellClick?.(pos);
+                  }
+                }}
+              />
+            );
+          })}
+        </div>
+      )}
+
       {/* 1. Lớp Nhà 3D & Khách sạn 3D */}
       {builtProperties.map((prop) => {
         const bounds = getCellBounds(prop.position);
@@ -787,10 +870,15 @@ export const Board3DPiecesLayer: React.FC<Board3DPiecesLayerProps> = ({
             }}
           >
             {prop.hotels > 0 ? (
-              <Hotel3D />
+              <Hotel3D wallColor={prop.bodyColor} topColor={prop.capColor} />
             ) : (
               Array.from({ length: houseCount }).map((_, idx) => (
-                <House3D key={idx} offsetX={startX + idx * spacing} />
+                <House3D
+                  key={idx}
+                  offsetX={startX + idx * spacing}
+                  roofColor={prop.bodyColor}
+                  roofDarkColor={prop.capColor}
+                />
               ))
             )}
           </div>

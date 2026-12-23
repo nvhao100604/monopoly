@@ -13,7 +13,7 @@ type TxMock = {
     count: jest.Mock;
   };
   transaction: { create: jest.Mock };
-  boardState: { findUnique: jest.Mock };
+  boardState: { findUnique: jest.Mock; update: jest.Mock };
 };
 
 describe('PropertyService', () => {
@@ -33,7 +33,7 @@ describe('PropertyService', () => {
         count: jest.fn(),
       },
       transaction: { create: jest.fn() },
-      boardState: { findUnique: jest.fn() },
+      boardState: { findUnique: jest.fn(), update: jest.fn() },
     };
     prisma = {
       $transaction: jest.fn((fn: (tx: TxMock) => unknown) => fn(tx)),
@@ -228,6 +228,37 @@ describe('PropertyService', () => {
         },
       ]);
     });
+
+    it('không throw và trả skipped=true khi ô đất đang thế chấp (isMortgaged=true)', async () => {
+      tx.property.findUnique.mockResolvedValue({
+        id: 'prop-1',
+        ownerId,
+        isMortgaged: true,
+        houses: 0,
+        hotels: 0,
+      });
+      tx.boardState.findUnique.mockResolvedValue({
+        currentTurnId: playerId,
+        state: 'WAITING_PAY',
+        pendingActionData: JSON.stringify({ nextTurnId: ownerId }),
+      });
+
+      const result = await service.payRent(gameSessionId, playerId, position);
+
+      expect(result.skipped).toBe(true);
+      expect(result.rentAmount).toBe(0);
+      expect(result.nextTurnId).toBe(ownerId);
+      expect(tx.player.update).not.toHaveBeenCalled();
+      expect(tx.boardState.update).toHaveBeenCalledWith({
+        where: { gameSessionId },
+        data: {
+          currentTurnId: ownerId,
+          state: 'WAITING_ROLL',
+          pendingActionData: null,
+        },
+      });
+      expect(ledger.flush).not.toHaveBeenCalled();
+    });
   });
 
   describe('mortgageProperty', () => {
@@ -421,6 +452,7 @@ describe('PropertyService', () => {
         position,
       );
 
+      expect(result.ownerNewBalance).toBe(500 + result.rentAmount);
       expect(ledger.flush).toHaveBeenCalledWith([
         {
           gameSessionId,

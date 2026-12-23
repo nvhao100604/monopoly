@@ -83,12 +83,14 @@ export class TurnService {
       let newPosition = player.position;
       let passedGo = false;
       let landedCell = BOARD_CELLS[newPosition];
+      let wentToJailByDoubles = false;
 
       if (doublesCountUpdate >= 3) {
         newPosition = 10;
         currentJailTurns = 1;
         doublesCountUpdate = 0;
         forceStayInJail = true;
+        wentToJailByDoubles = true;
         passedGo = false;
         landedCell = BOARD_CELLS[10];
       } else if (!forceStayInJail) {
@@ -321,6 +323,10 @@ export class TurnService {
         chanceCard,
         communityChestCard,
         forceStayInJail,
+        wentToJailByDoubles,
+        isGoToJail:
+          wentToJailByDoubles ||
+          (!forceStayInJail && landedCell.type === CellType.GO_TO_JAIL),
         utilityMultiplier,
         needsUtilityRoll: utilityMultiplier !== null,
       };

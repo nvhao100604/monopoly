@@ -51,6 +51,7 @@ export interface ApplyCardEffectResult {
   communityChestCard: GameCard | null;
   dice: null;
   isCardEffect: boolean;
+  updatedBalances?: Array<{ playerId: string; balance: number }>;
 }
 
 export interface PlayerRecord {
@@ -87,6 +88,7 @@ export class ActionService {
     let newPosition = currentPosition;
     let jailTurns: number | undefined = undefined;
     let passedGo = false;
+    const updatedBalances: Array<{ playerId: string; balance: number }> = [];
 
     switch (card.action) {
       case CardAction.MONEY:
@@ -148,10 +150,12 @@ export class ActionService {
         const totalPay = amount * others.length;
         newBalance -= totalPay;
         for (const other of others) {
+          const nextOtherBal = other.balance + amount;
           await tx.player.update({
             where: { id: other.id },
-            data: { balance: other.balance + amount },
+            data: { balance: nextOtherBal },
           });
+          updatedBalances.push({ playerId: other.id, balance: nextOtherBal });
           auditEntries.push({
             gameSessionId,
             fromPlayerId: playerId,
@@ -165,7 +169,7 @@ export class ActionService {
       case CardAction.COLLECT_FROM_ALL_PLAYERS: {
         const amount = card.value || 0;
         const players = await tx.player.findMany({
-          where: { gameSessionId, role: 'PLAYER' },
+          where: { gameSessionId, isBankrupt: false, role: 'PLAYER' },
         });
         const others = (players as PlayerRecord[]).filter(
           (p) => p.id !== playerId,
@@ -173,10 +177,12 @@ export class ActionService {
         const totalCollect = amount * others.length;
         newBalance += totalCollect;
         for (const other of others) {
+          const nextOtherBal = other.balance - amount;
           await tx.player.update({
             where: { id: other.id },
-            data: { balance: other.balance - amount },
+            data: { balance: nextOtherBal },
           });
+          updatedBalances.push({ playerId: other.id, balance: nextOtherBal });
           auditEntries.push({
             gameSessionId,
             fromPlayerId: other.id,
@@ -230,7 +236,7 @@ export class ActionService {
       }
     }
 
-    return { newBalance, newPosition, jailTurns, passedGo };
+    return { newBalance, newPosition, jailTurns, passedGo, updatedBalances };
   }
 
   async applyCardEffectAction(
@@ -462,6 +468,7 @@ export class ActionService {
           String(card.type) === 'COMMUNITY_CHEST' ? card : null,
         dice: null,
         isCardEffect: true,
+        updatedBalances: effect.updatedBalances,
       };
     });
 

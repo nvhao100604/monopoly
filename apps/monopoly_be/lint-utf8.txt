@@ -1,0 +1,10 @@
+﻿
+D:\Project\monopoly\apps\monopoly_be\src\game\services\action.service.ts
+   13:1   error  Delete `ΓÅÄ`           prettier/prettier
+  238:4   error  Delete `ΓÅÄΓÅÄ`          prettier/prettier
+  463:28  error  Insert `ΓÅÄ┬╖┬╖┬╖┬╖┬╖┬╖┬╖┬╖┬╖`  prettier/prettier
+
+Γ£û 3 problems (3 errors, 0 warnings)
+  3 errors and 0 warnings potentially fixable with the `--fix` option.
+
+

@@ -1,0 +1,913 @@
+@import "tailwindcss";
+
+:root {
+  --background: #38BDF8;
+  --foreground: #0F172A;
+  --color-primary: #10B981;
+  --color-secondary: #059669;
+  --color-accent: #F59E0B;
+  --color-card: #FFFFFF;
+  --color-muted: #F0F9FF;
+  --color-border: rgba(15, 23, 42, 0.12);
+  --color-destructive: #EF4444;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-sans), 'Be Vietnam Pro', system-ui, sans-serif;
+  --font-display: var(--font-display), 'Baloo 2', 'Be Vietnam Pro', system-ui, sans-serif;
+}
+
+.font-display {
+  font-family: var(--font-display), 'Baloo 2', 'Be Vietnam Pro', system-ui, sans-serif;
+}
+
+.font-sans {
+  font-family: var(--font-sans), 'Be Vietnam Pro', system-ui, sans-serif;
+}
+
+/* Custom scrollbar */
+.custom-scrollbar::-webkit-scrollbar {
+  width: 6px;
+}
+.custom-scrollbar::-webkit-scrollbar-track {
+  background: rgba(224, 242, 254, 0.6);
+  border-radius: 8px;
+}
+.custom-scrollbar::-webkit-scrollbar-thumb {
+  background: rgba(245, 158, 11, 0.6);
+  border-radius: 8px;
+}
+.custom-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: rgba(245, 158, 11, 0.9);
+}
+
+/* ─── Tactile Boardgame Physical Button System ───────────────────────────── */
+.btn-3d-base {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-display), 'Baloo 2', 'Be Vietnam Pro', sans-serif;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  border-radius: 0.875rem;
+  border-width: 2px;
+  border-style: solid;
+  cursor: pointer;
+  user-select: none;
+  transform: translateY(0);
+  transition:
+    transform 0.1s cubic-bezier(0.2, 0.8, 0.2, 1),
+    box-shadow 0.1s cubic-bezier(0.2, 0.8, 0.2, 1),
+    background-color 0.15s ease;
+}
+
+/* Emerald — Nút hành động chính (Lắc xúc xắc, Mua ngay, Đồng ý) */
+.btn-3d-emerald {
+  background-color: #16a34a;
+  color: #ffffff;
+  border-color: #14532d;
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.28),
+    inset 0 -2px 0 rgba(20, 83, 45, 0.25),
+    0 4px 0 #14532d,
+    0 6px 0 rgba(15, 23, 42, 0.14);
+}
+.btn-3d-emerald:hover:not(:disabled) {
+  background-color: #15b551;
+  transform: translateY(-1px);
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.34),
+    inset 0 -2px 0 rgba(20, 83, 45, 0.2),
+    0 5px 0 #14532d,
+    0 7px 0 rgba(15, 23, 42, 0.16);
+}
+.btn-3d-emerald:active:not(:disabled) {
+  background-color: #15803d;
+  transform: translateY(4px);
+  box-shadow:
+    inset 0 2px 3px rgba(20, 83, 45, 0.35),
+    0 0 0 #14532d;
+}
+
+/* Gold — Nút nổi bật / Nâng cấp / Đề xuất */
+.btn-3d-gold {
+  background-color: #f59e0b;
+  color: #451a03;
+  border-color: #78350f;
+  box-shadow:
+    inset 0 2px 0 rgba(255, 251, 235, 0.55),
+    inset 0 -2px 0 rgba(146, 64, 14, 0.22),
+    0 4px 0 #92400e,
+    0 6px 0 rgba(15, 23, 42, 0.14);
+}
+.btn-3d-gold:hover:not(:disabled) {
+  background-color: #fbbf24;
+  transform: translateY(-1px);
+  box-shadow:
+    inset 0 2px 0 rgba(255, 251, 235, 0.65),
+    inset 0 -2px 0 rgba(146, 64, 14, 0.18),
+    0 5px 0 #92400e,
+    0 7px 0 rgba(15, 23, 42, 0.16);
+}
+.btn-3d-gold:active:not(:disabled) {
+  background-color: #d97706;
+  transform: translateY(4px);
+  box-shadow:
+    inset 0 2px 3px rgba(120, 53, 15, 0.35),
+    0 0 0 #92400e;
+}
+
+/* Ruby — Nút cảnh báo / Thế chấp / Phá sản / Rút lui */
+.btn-3d-ruby {
+  background-color: #dc2626;
+  color: #ffffff;
+  border-color: #7f1d1d;
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.26),
+    inset 0 -2px 0 rgba(127, 29, 29, 0.28),
+    0 4px 0 #7f1d1d,
+    0 6px 0 rgba(15, 23, 42, 0.14);
+}
+.btn-3d-ruby:hover:not(:disabled) {
+  background-color: #ef4444;
+  transform: translateY(-1px);
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.32),
+    inset 0 -2px 0 rgba(127, 29, 29, 0.22),
+    0 5px 0 #7f1d1d,
+    0 7px 0 rgba(15, 23, 42, 0.16);
+}
+.btn-3d-ruby:active:not(:disabled) {
+  background-color: #b91c1c;
+  transform: translateY(4px);
+  box-shadow:
+    inset 0 2px 3px rgba(127, 29, 29, 0.38),
+    0 0 0 #7f1d1d;
+}
+
+/* Ivory / Paper Slate — Nút phụ (Bỏ qua, Rời phòng, Xoay góc nhìn) */
+.btn-3d-slate {
+  background-color: #faf7f0;
+  color: #1e293b;
+  border-color: #334155;
+  box-shadow:
+    inset 0 2px 0 #ffffff,
+    inset 0 -2px 0 rgba(148, 163, 184, 0.25),
+    0 4px 0 #94a3b8,
+    0 6px 0 rgba(15, 23, 42, 0.1);
+}
+.btn-3d-slate:hover:not(:disabled) {
+  background-color: #ffffff;
+  color: #0f172a;
+  transform: translateY(-1px);
+  box-shadow:
+    inset 0 2px 0 #ffffff,
+    inset 0 -2px 0 rgba(148, 163, 184, 0.2),
+    0 5px 0 #94a3b8,
+    0 7px 0 rgba(15, 23, 42, 0.12);
+}
+.btn-3d-slate:active:not(:disabled) {
+  background-color: #f1ede4;
+  transform: translateY(4px);
+  box-shadow:
+    inset 0 2px 3px rgba(51, 65, 85, 0.18),
+    0 0 0 #94a3b8;
+}
+
+/* Disabled state — Phẳng xuống hẳn để phân biệt rõ với nút bấm được */
+.btn-3d-disabled,
+button:disabled.btn-3d-emerald,
+button:disabled.btn-3d-gold,
+button:disabled.btn-3d-ruby,
+button:disabled.btn-3d-slate {
+  background-color: #e2e8f0 !important;
+  color: #94a3b8 !important;
+  border-color: #cbd5e1 !important;
+  box-shadow: 0 2px 0 #cbd5e1 !important;
+  transform: translateY(2px) !important;
+  cursor: not-allowed !important;
+  opacity: 0.85;
+}
+
+/* ─── Tactile Boardgame Surface System (Panels, Modals, Wells, Toasts) ───── */
+.bg-panel-tactile {
+  background-color: #fffdf7;
+  color: #0f172a;
+  border: 2px solid #1e293b;
+  box-shadow:
+    inset 0 2px 0 #ffffff,
+    0 5px 0 rgba(15, 23, 42, 0.22);
+}
+
+.bg-panel-active {
+  background-color: #fffbeb;
+  color: #0f172a;
+  border: 2px solid #92400e;
+  box-shadow:
+    inset 0 2px 0 #ffffff,
+    0 5px 0 #b45309,
+    0 7px 0 rgba(15, 23, 42, 0.16);
+}
+
+.bg-modal-tactile {
+  background-color: #fffdf7;
+  color: #0f172a;
+  border: 2.5px solid #1e293b;
+  box-shadow:
+    inset 0 2px 0 #ffffff,
+    0 8px 0 rgba(15, 23, 42, 0.34);
+}
+
+.bg-inset-well {
+  background-color: #f3ede0;
+  border: 1.5px solid #d6cbb5;
+  box-shadow: inset 0 2px 0 rgba(15, 23, 42, 0.05);
+}
+
+.bg-input-tactile {
+  background-color: #faf6ec;
+  border: 2px solid #334155;
+  box-shadow: inset 0 2px 0 rgba(15, 23, 42, 0.08);
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+.bg-input-tactile:focus {
+  background-color: #ffffff;
+  border-color: #d97706;
+}
+
+.bg-toast-tactile {
+  border: 2px solid #1e293b;
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.28),
+    0 4px 0 #1e293b;
+}
+
+/* ─── Dynamic Aurora Mesh Background ────────────────────────────────────── */
+.bg-mesh-aurora {
+  background: radial-gradient(circle at 15% 15%, rgba(56, 189, 248, 0.95) 0%, transparent 45%),
+              radial-gradient(circle at 85% 20%, rgba(99, 102, 241, 0.9) 0%, transparent 50%),
+              radial-gradient(circle at 50% 80%, rgba(168, 85, 247, 0.75) 0%, transparent 55%),
+              radial-gradient(circle at 20% 85%, rgba(14, 165, 233, 0.9) 0%, transparent 45%),
+              linear-gradient(135deg, #0284c7 0%, #3b82f6 40%, #6366f1 70%, #4f46e5 100%);
+  background-size: 200% 200%;
+  animation: auroraFlow 18s ease infinite alternate;
+}
+
+@keyframes auroraFlow {
+  0% {
+    background-position: 0% 0%;
+  }
+  50% {
+    background-position: 100% 100%;
+  }
+  100% {
+    background-position: 0% 100%;
+  }
+}
+
+/* ─── Sky & Cloud Background Theme ───────────────────────────────────────── */
+.bg-sky-island {
+  background:
+    radial-gradient(circle at 50% 42%, rgba(224, 242, 254, 0.55) 0%, rgba(125, 211, 252, 0.2) 38%, transparent 68%),
+    linear-gradient(180deg, #0ea5e9 0%, #38bdf8 38%, #60a5fa 72%, #3b82f6 100%);
+  position: relative;
+  overflow: hidden;
+}
+
+@keyframes cloudDrift {
+  0% {
+    transform: translateX(-8%) translateY(0px);
+  }
+  50% {
+    transform: translateX(8%) translateY(-12px);
+  }
+  100% {
+    transform: translateX(-8%) translateY(0px);
+  }
+}
+
+.cloud-particle {
+  position: absolute;
+  background: radial-gradient(
+    ellipse at 50% 50%,
+    rgba(255, 255, 255, 0.72) 0%,
+    rgba(240, 249, 255, 0.35) 52%,
+    transparent 74%
+  );
+  border-radius: 9999px;
+  filter: blur(26px);
+  pointer-events: none;
+  animation: cloudDrift 28s ease-in-out infinite alternate;
+}
+
+/* ─── 3D Floating Island Diorama Block & Orbit Perspective ─────────────────── */
+.diorama-perspective-scene {
+  --island-size: 832px;
+  --pedestal-depth: 78px;
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  perspective: 1650px;
+  perspective-origin: 50% 44%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.diorama-island-block {
+  position: relative;
+  width: var(--island-size);
+  height: var(--island-size);
+  transform-style: preserve-3d;
+  user-select: none;
+}
+
+/* Mặt đảo trên: vành cỏ dày + khung gỗ ấm ôm khít canvas 800x800 */
+.diorama-top-deck {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  padding: 12px;
+  background: linear-gradient(135deg, #4ade80 0%, #22c55e 48%, #16a34a 100%);
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.55),
+    inset 0 -3px 6px rgba(20, 83, 45, 0.45),
+    0 0 0 1px rgba(21, 128, 61, 0.65);
+  transform: translateZ(0.5px);
+}
+
+.diorama-board-tray {
+  width: 100%;
+  height: 100%;
+  padding: 4px;
+  border-radius: 10px;
+  background: linear-gradient(145deg, #d97706 0%, #92400e 55%, #78350f 100%);
+  box-shadow:
+    inset 0 2px 5px rgba(0, 0, 0, 0.45),
+    0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+#phaser-container canvas {
+  width: 100% !important;
+  height: 100% !important;
+  display: block;
+}
+
+/* Hệ 4 vách đất đồng trục: top=0 luôn là cỏ rủ, bottom=100% luôn là đá nền */
+.diorama-wall {
+  position: absolute;
+  top: 50%;
+  left: -0.5px;
+  width: calc(var(--island-size) + 1px);
+  height: var(--pedestal-depth);
+  transform-origin: 50% 0%;
+  pointer-events: none;
+  backface-visibility: hidden;
+  transform-style: preserve-3d;
+
+  /* Vân đá cuội & rãnh đất stylized lặp ngang mượt mà */
+  --earth-texture: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='208' height='78' viewBox='0 0 208 78'%3E%3Cg fill='none' stroke='%23431407' stroke-width='1.5' stroke-linecap='round' opacity='0.32'%3E%3Cpath d='M24 14 L30 36 L25 56 L32 76'/%3E%3Cpath d='M96 12 L88 32 L98 52 L92 78'/%3E%3Cpath d='M168 15 L176 38 L166 58 L174 78'/%3E%3Cpath d='M30 36 L44 42 M88 32 L72 38 M176 38 L192 33' stroke-width='1.1' opacity='0.24'/%3E%3C/g%3E%3Cg fill='%23fed7aa' opacity='0.22'%3E%3Cellipse cx='54' cy='28' rx='7' ry='3.5'/%3E%3Cellipse cx='134' cy='24' rx='9' ry='4'/%3E%3Cellipse cx='188' cy='46' rx='6' ry='3'/%3E%3Ccircle cx='18' cy='44' r='2.5'/%3E%3C/g%3E%3Cg fill='%231c1917' opacity='0.28'%3E%3Cellipse cx='64' cy='58' rx='11' ry='4.5'/%3E%3Cellipse cx='146' cy='62' rx='13' ry='5'/%3E%3Cellipse cx='108' cy='48' rx='7' ry='3'/%3E%3Cellipse cx='12' cy='64' rx='8' ry='3.5'/%3E%3C/g%3E%3C/svg%3E");
+
+  background-image:
+    var(--earth-texture),
+    linear-gradient(
+      180deg,
+      #15803d 0%,
+      #15803d 9%,
+      #c27849 11%,
+      #a85d34 36%,
+      #854322 58%,
+      #57534e 64%,
+      #44403c 82%,
+      #292524 100%
+    );
+  background-size: 208px 100%, 100% 100%;
+  background-repeat: repeat-x, no-repeat;
+  box-shadow:
+    inset 0 12px 14px -8px rgba(20, 40, 18, 0.5),
+    inset 0 -14px 18px -6px rgba(9, 9, 11, 0.55);
+}
+
+/* Lớp cỏ rủ xuống dạng sóng bám sát mép trên của từng vách đất */
+.diorama-wall::before {
+  content: '';
+  position: absolute;
+  top: -1px;
+  left: 0;
+  width: 100%;
+  height: 24px;
+  pointer-events: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='208' height='24' viewBox='0 0 208 24'%3E%3Cpath d='M0 0 L208 0 L208 11 Q192 20 176 11 Q158 22 138 12 Q122 18 104 11 Q84 22 64 11 Q44 19 26 11 Q12 17 0 11 Z' fill='%2316a34a'/%3E%3Cpath d='M0 0 L208 0 L208 7 Q192 14 176 7 Q158 15 138 8 Q122 12 104 7 Q84 15 64 7 Q44 13 26 7 Q12 11 0 7 Z' fill='%2322c55e'/%3E%3Cpath d='M0 0 L208 0 L208 3 L0 3 Z' fill='%234ade80' opacity='0.85'/%3E%3C/svg%3E");
+  background-size: 208px 24px;
+  background-repeat: repeat-x;
+  filter: drop-shadow(0 3px 2px rgba(67, 20, 7, 0.42));
+}
+
+/* 4 hướng vách kèm ánh sáng định hướng tự nhiên (nắng chiếu từ trước-phải) */
+.diorama-wall-south {
+  transform: rotateZ(0deg) translateY(calc(var(--island-size) / 2)) rotateX(-90deg);
+  filter: brightness(1.05) saturate(1.04);
+}
+
+.diorama-wall-east {
+  transform: rotateZ(-90deg) translateY(calc(var(--island-size) / 2)) rotateX(-90deg);
+  filter: brightness(0.95) saturate(1.02);
+}
+
+.diorama-wall-west {
+  transform: rotateZ(90deg) translateY(calc(var(--island-size) / 2)) rotateX(-90deg);
+  filter: brightness(0.84) saturate(0.96);
+}
+
+.diorama-wall-north {
+  transform: rotateZ(180deg) translateY(calc(var(--island-size) / 2)) rotateX(-90deg);
+  filter: brightness(0.76) saturate(0.92);
+}
+
+/* Mặt đáy bịt kín khối đảo */
+.diorama-wall-under {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 50% 50%, #292524 0%, #1c1917 70%, #0c0a09 100%);
+  transform: translateZ(calc(var(--pedestal-depth) * -1));
+  pointer-events: none;
+}
+
+/* Bóng đổ nằm trong khối đảo nên luôn tự căn giữa và xoay theo góc nhìn */
+.diorama-island-shadow {
+  position: absolute;
+  inset: -44px;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(15, 23, 42, 0.44) 0%,
+    rgba(12, 74, 110, 0.22) 48%,
+    transparent 72%
+  );
+  border-radius: 36px;
+  transform: translateZ(calc(var(--pedestal-depth) * -1 - 34px));
+  filter: blur(28px);
+  pointer-events: none;
+}
+
+/* ─── 3D Tumbling Cube Dice System ───────────────────────────────────────── */
+.dice-scene {
+  perspective: 800px;
+}
+
+.dice-cube {
+  width: 72px;
+  height: 72px;
+  position: relative;
+  transform-style: preserve-3d;
+  transition: transform 1.2s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+
+.dice-face {
+  position: absolute;
+  width: 72px;
+  height: 72px;
+  background: radial-gradient(circle at 30% 30%, #ffffff 0%, #f1f5f9 70%, #e2e8f0 100%);
+  border: 2.5px solid #1e293b;
+  border-radius: 10px;
+  box-shadow: inset 0 2px 4px rgba(255, 255, 255, 0.9), inset 0 -2px 4px rgba(0, 0, 0, 0.15), 0 4px 8px rgba(0, 0, 0, 0.15);
+  display: grid;
+  grid-template: repeat(3, 1fr) / repeat(3, 1fr);
+  padding: 8px;
+  box-sizing: border-box;
+}
+
+.dice-dot {
+  width: 11px;
+  height: 11px;
+  background: radial-gradient(circle at 30% 30%, #ef4444 0%, #dc2626 60%, #991b1b 100%);
+  border-radius: 50%;
+  align-self: center;
+  justify-self: center;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.4), 0 1px 1px rgba(255, 255, 255, 0.4);
+}
+
+.dice-dot.black {
+  background: radial-gradient(circle at 30% 30%, #334155 0%, #0f172a 60%, #020617 100%);
+}
+
+/* Face positions in 3D space (cube offset = 36px) */
+.dice-face-1 { transform: rotateY(0deg) translateZ(36px); }
+.dice-face-2 { transform: rotateY(180deg) translateZ(36px); }
+.dice-face-3 { transform: rotateY(-90deg) translateZ(36px); }
+.dice-face-4 { transform: rotateY(90deg) translateZ(36px); }
+.dice-face-5 { transform: rotateX(-90deg) translateZ(36px); }
+.dice-face-6 { transform: rotateX(90deg) translateZ(36px); }
+
+/* Keyframes for tumbling animation */
+@keyframes diceTumble {
+  0% {
+    transform: rotateX(0deg) rotateY(0deg) rotateZ(0deg) translateY(-80px) scale(0.6);
+  }
+  30% {
+    transform: rotateX(720deg) rotateY(360deg) rotateZ(180deg) translateY(0px) scale(1.1);
+  }
+  60% {
+    transform: rotateX(1080deg) rotateY(720deg) rotateZ(360deg) translateY(-25px) scale(1);
+  }
+  85% {
+    transform: rotateX(1350deg) rotateY(990deg) rotateZ(450deg) translateY(0px) scale(1);
+  }
+}
+
+.dice-tumbling {
+  animation: diceTumble 1.2s cubic-bezier(0.25, 1, 0.5, 1) forwards;
+}
+
+/* ─── 3D Board Pieces Layer (Houses, Hotels & Player Figurines) ──────────── */
+.diorama-pieces-layer {
+  position: absolute;
+  top: 16px;
+  left: 16px;
+  width: 800px;
+  height: 800px;
+  transform: translateZ(1px);
+  transform-style: preserve-3d;
+  pointer-events: none;
+  z-index: 20;
+}
+
+/* Hộp 3D đa năng dùng chung cho nhà, khách sạn và các bộ phận nhân vật */
+.voxel-box {
+  position: absolute;
+  transform-style: preserve-3d;
+}
+
+.voxel-face {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1.5px solid #1e293b;
+  backface-visibility: hidden;
+}
+
+/* Mặt đỉnh (Z = +H) */
+.voxel-top {
+  width: var(--w);
+  height: var(--d);
+  left: calc(var(--w) / -2);
+  top: calc(var(--d) / -2);
+  transform: translateZ(var(--h));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* 4 mặt tường dựng thẳng từ Z = 0 lên Z = +H */
+.voxel-south {
+  width: var(--w);
+  height: var(--h);
+  left: calc(var(--w) / -2);
+  top: calc(var(--h) * -1);
+  transform-origin: 50% 100%;
+  transform: translateY(calc(var(--d) / 2)) rotateX(-90deg);
+}
+
+.voxel-north {
+  width: var(--w);
+  height: var(--h);
+  left: calc(var(--w) / -2);
+  top: calc(var(--h) * -1);
+  transform-origin: 50% 100%;
+  transform: rotateZ(180deg) translateY(calc(var(--d) / 2)) rotateX(-90deg);
+  filter: brightness(0.84);
+}
+
+.voxel-east {
+  width: var(--d);
+  height: var(--h);
+  left: calc(var(--d) / -2);
+  top: calc(var(--h) * -1);
+  transform-origin: 50% 100%;
+  transform: rotateZ(-90deg) translateY(calc(var(--w) / 2)) rotateX(-90deg);
+  filter: brightness(0.92);
+}
+
+.voxel-west {
+  width: var(--d);
+  height: var(--h);
+  left: calc(var(--d) / -2);
+  top: calc(var(--h) * -1);
+  transform-origin: 50% 100%;
+  transform: rotateZ(90deg) translateY(calc(var(--w) / 2)) rotateX(-90deg);
+  filter: brightness(0.88);
+}
+
+/* Bóng tiếp xúc dưới chân công trình và nhân vật */
+.piece-ground-shadow {
+  position: absolute;
+  border-radius: 9999px;
+  background: rgba(15, 23, 42, 0.35);
+  filter: blur(2px);
+  transform: translate(-50%, -50%) translateZ(0.2px);
+}
+
+/* ─── 3D Pitched-Roof House (Mái tam giác, cửa chính & cửa sổ) ──────────── */
+.house-front-facade {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  background-color: #fef9ec;
+}
+
+.house-door {
+  position: absolute;
+  bottom: 0;
+  left: 1.5px;
+  width: 3.5px;
+  height: 5px;
+  background-color: #92400e;
+  border: 0.8px solid #451a03;
+  border-bottom: none;
+  border-radius: 1px 1px 0 0;
+}
+
+.house-window-front {
+  position: absolute;
+  top: 1.5px;
+  right: 1.5px;
+  width: 3.5px;
+  height: 3.5px;
+  background-color: #fef08a;
+  border: 0.8px solid #1e293b;
+  box-shadow: inset 0 0 0 0.5px #f59e0b;
+}
+
+/* Cửa sổ vuông có khung cho mặt bên và mặt sau nhà */
+.house-wall-window {
+  background-image:
+    linear-gradient(#fef08a, #fef08a),
+    linear-gradient(#1e293b, #1e293b);
+  background-size: 4px 3.5px, 5.5px 5px;
+  background-position: center 45%, center 45%;
+  background-repeat: no-repeat;
+}
+
+/* Hai mái dốc tạo đỉnh tam giác gặp nhau tại sống mái Z = 15px */
+.house-roof-slope {
+  position: absolute;
+  width: 14px;
+  height: 10px;
+  left: -7px;
+  box-sizing: border-box;
+  border: 1.2px solid #14532d;
+  backface-visibility: visible;
+}
+
+.house-roof-south {
+  top: 0;
+  background-color: #16a34a;
+  transform-origin: 50% 0%;
+  transform: translateZ(15px) rotateX(-45deg);
+  box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.28);
+}
+
+.house-roof-north {
+  top: -10px;
+  background-color: #15803d;
+  transform-origin: 50% 100%;
+  transform: translateZ(15px) rotateX(45deg);
+  filter: brightness(0.92);
+}
+
+/* Hai mảng đầu hồi tam giác bịt kín 2 bên hông mái */
+.house-gable {
+  position: absolute;
+  width: 12px;
+  height: 6px;
+  left: -6px;
+  top: -6px;
+  transform-origin: 50% 100%;
+  clip-path: polygon(50% 0%, 0% 100%, 100% 100%);
+  background-color: #efe5cc;
+  backface-visibility: visible;
+}
+
+.house-gable-east {
+  transform: translateZ(9px) rotateZ(-90deg) translateY(6px) rotateX(-90deg);
+  filter: brightness(0.94);
+}
+
+.house-gable-west {
+  transform: translateZ(9px) rotateZ(90deg) translateY(6px) rotateX(-90deg);
+  filter: brightness(0.88);
+}
+
+.hotel-wall-pattern {
+  background-image:
+    radial-gradient(circle at 30% 35%, #fef08a 0%, #fef08a 16%, transparent 20%),
+    radial-gradient(circle at 70% 35%, #fef08a 0%, #fef08a 16%, transparent 20%),
+    radial-gradient(circle at 30% 68%, #fef08a 0%, #fef08a 16%, transparent 20%),
+    radial-gradient(circle at 70% 68%, #fef08a 0%, #fef08a 16%, transparent 20%);
+}
+
+/* Hiệu ứng mọc nhà 3D bật nảy */
+@keyframes buildPop3D {
+  0% {
+    transform: translateZ(0px) scale3d(0.4, 0.4, 0.05);
+  }
+  70% {
+    transform: translateZ(0px) scale3d(1.08, 1.08, 1.15);
+  }
+  100% {
+    transform: translateZ(0px) scale3d(1, 1, 1);
+  }
+}
+
+.animate-build-pop {
+  transform-origin: 50% 50% 0;
+  animation: buildPop3D 0.38s cubic-bezier(0.2, 0.9, 0.3, 1.15) forwards;
+}
+
+/* Hiệu ứng nhân vật nhún nhảy vòng cung mỗi bước di chuyển */
+@keyframes pawnHopZ {
+  0% {
+    transform: translateZ(0px) scale3d(1, 1, 1);
+  }
+  45% {
+    transform: translateZ(30px) scale3d(0.94, 0.94, 1.12);
+  }
+  85% {
+    transform: translateZ(0px) scale3d(1.08, 1.08, 0.9);
+  }
+  100% {
+    transform: translateZ(0px) scale3d(1, 1, 1);
+  }
+}
+
+.animate-pawn-hop {
+  animation: pawnHopZ 0.25s cubic-bezier(0.25, 0.9, 0.35, 1) forwards;
+}
+
+/* Hiệu ứng vòng sáng đánh dấu người đang tới lượt */
+@keyframes turnRingPulse {
+  0%, 100% {
+    transform: translate(-50%, -50%) translateZ(0.6px) scale(0.95);
+    opacity: 0.95;
+  }
+  50% {
+    transform: translate(-50%, -50%) translateZ(0.6px) scale(1.18);
+    opacity: 0.45;
+  }
+}
+
+.active-turn-ring {
+  position: absolute;
+  width: 30px;
+  height: 30px;
+  border-radius: 9999px;
+  border: 2.5px solid #fbbf24;
+  box-shadow: 0 0 0 2px rgba(15, 23, 42, 0.35);
+  animation: turnRingPulse 1.4s ease-in-out infinite;
+}
+
+/* ─── GO (+$200) Winged Dollar Flying Effect ─────────────────────────────── */
+.go-reward-anchor {
+  position: absolute;
+  transform-style: preserve-3d;
+  pointer-events: none;
+  z-index: 40;
+}
+
+.go-reward-flight {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  backface-visibility: hidden;
+  animation: goBillFlyUp 2s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.winged-bill-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.dollar-bill-body {
+  position: relative;
+  z-index: 2;
+  filter: drop-shadow(0 3px 0 rgba(15, 23, 42, 0.25));
+}
+
+.dollar-wing-left,
+.dollar-wing-right {
+  position: relative;
+  z-index: 1;
+}
+
+.dollar-wing-left {
+  margin-right: -8px;
+  transform-origin: 100% 62%;
+  animation: wingFlapLeft 0.17s ease-in-out infinite alternate;
+}
+
+.dollar-wing-right {
+  margin-left: -8px;
+  transform-origin: 0% 62%;
+  animation: wingFlapRight 0.17s ease-in-out infinite alternate;
+}
+
+.go-amount-badge {
+  padding: 2px 10px;
+  border-radius: 9999px;
+  background-color: #16a34a;
+  color: #fef08a;
+  border: 2px solid #14532d;
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.28),
+    0 3px 0 #14532d;
+  font-family: var(--font-display), 'Baloo 2', 'Be Vietnam Pro', sans-serif;
+  font-size: 15px;
+  font-weight: 800;
+  line-height: 1.15;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+}
+
+.go-sparkle {
+  position: absolute;
+  color: #facc15;
+  filter: drop-shadow(0 1.5px 0 #78350f);
+  animation: goSparklePop 0.9s ease-in-out infinite alternate;
+}
+
+.go-sparkle-left {
+  top: -6px;
+  left: 6px;
+  animation-delay: -0.25s;
+}
+
+.go-sparkle-right {
+  top: 2px;
+  right: 4px;
+  animation-delay: -0.6s;
+}
+
+@keyframes wingFlapLeft {
+  0% {
+    transform: rotate(-24deg);
+  }
+  100% {
+    transform: rotate(24deg);
+  }
+}
+
+@keyframes wingFlapRight {
+  0% {
+    transform: rotate(24deg);
+  }
+  100% {
+    transform: rotate(-24deg);
+  }
+}
+
+@keyframes goSparklePop {
+  0% {
+    transform: scale(0.75) rotate(-12deg);
+    opacity: 0.7;
+  }
+  100% {
+    transform: scale(1.2) rotate(12deg);
+    opacity: 1;
+  }
+}
+
+@keyframes goBillFlyUp {
+  0% {
+    opacity: 0;
+    transform: translate(calc(-50% + 0px), -8px) scale(0.35) rotate(-10deg);
+  }
+  15% {
+    opacity: 1;
+    transform: translate(calc(-50% + 0px), -42px) scale(1.16) rotate(6deg);
+  }
+  34% {
+    opacity: 1;
+    transform: translate(calc(-50% + 12px), -76px) scale(1) rotate(-5deg);
+  }
+  56% {
+    opacity: 1;
+    transform: translate(calc(-50% - 10px), -110px) scale(1.03) rotate(4deg);
+  }
+  78% {
+    opacity: 0.95;
+    transform: translate(calc(-50% + 6px), -136px) scale(0.98) rotate(-3deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(calc(-50% + 0px), -160px) scale(0.86) rotate(2deg);
+  }
+}
+

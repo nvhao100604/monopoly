@@ -1,0 +1,41 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.*
+
+# Build outputs
+dist/
+build/
+.next/
+out/
+coverage/
+*.tsbuildinfo
+next-env.d.ts
+
+# Environment & secrets (never commit!)
+.env
+.env.*
+!.env.example
+.neon
+
+# Logs & temp
+logs/
+*.log
+!test/unit-test-results.log
+!test/e2e-test-results.log
+.temp/
+.tmp/
+tmp/
+
+# Backups & dumps
+backups/
+*.backup
+*.backup.gz
+*.sql.gz
+*.dump
+
+# OS & IDE / Cloud
+.DS_Store
+Thumbs.db
+*.pem
+.vercel

@@ -1,0 +1,434 @@
+import { Injectable, NotFoundException } from '@nestjs/common';
+import { PrismaService } from '../../prisma/prisma.service';
+import { GameEngineService } from '../engine/game-engine.service';
+import { TransactionLedgerService } from './transaction-ledger.service';
+import {
+  BOARD_CELLS,
+  CellType,
+  RAILROAD_RENTS,
+  UTILITY_MULTIPLIER_1,
+  UTILITY_MULTIPLIER_2,
+} from '../constants/board.constant';
+
+export const MORTGAGE_COOLDOWN_ROLLS = 2;
+
+@Injectable()
+export class PropertyService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly engine: GameEngineService,
+    private readonly ledger: TransactionLedgerService,
+  ) {}
+
+  async buyProperty(gameSessionId: string, playerId: string, position: number) {
+    const result = await this.prisma.$transaction(async (tx) => {
+      const player = await tx.player.findUnique({ where: { id: playerId } });
+      if (!player || player.gameSessionId !== gameSessionId) {
+        throw new NotFoundException('Người chơi không hợp lệ');
+      }
+
+      const cell = BOARD_CELLS[position];
+      if (
+        !cell ||
+        ![CellType.PROPERTY, CellType.RAILROAD, CellType.UTILITY].includes(
+          cell.type,
+        )
+      ) {
+        throw new Error('Ô này không thể mua');
+      }
+
+      if (!cell.price) {
+        throw new Error('Ô này không có giá bán');
+      }
+
+      if (player.balance < cell.price) {
+        throw new Error('Không đủ tiền để mua');
+      }
+
+      const existingProp = await tx.property.findUnique({
+        where: { gameSessionId_position: { gameSessionId, position } },
+      });
+      if (existingProp) {
+        throw new Error('Đất này đã có chủ');
+      }
+
+      const updatedPlayer = await tx.player.update({
+        where: { id: playerId },
+        data: { balance: player.balance - cell.price },
+      });
+
+      const newProp = await tx.property.create({
+        data: {
+          gameSessionId,
+          position,
+          ownerId: playerId,
+        },
+      });
+
+      return {
+        player: updatedPlayer,
+        property: newProp,
+        auditPrice: cell.price,
+      };
+    });
+
+    void this.ledger.flush([
+      {
+        gameSessionId,
+        fromPlayerId: playerId,
+        amount: result.auditPrice,
+        reason: 'BUY_PROPERTY',
+      },
+    ]);
+
+    return { player: result.player, property: result.property };
+  }
+
+  async upgradeProperty(
+    gameSessionId: string,
+    playerId: string,
+    position: number,
+  ) {
+    const result = await this.prisma.$transaction(async (tx) => {
+      const player = await tx.player.findUnique({ where: { id: playerId } });
+      if (!player || player.gameSessionId !== gameSessionId) {
+        throw new NotFoundException('Người chơi không hợp lệ');
+      }
+
+      const cell = BOARD_CELLS[position];
+      if (!cell || cell.type !== CellType.PROPERTY) {
+        throw new Error('Chỉ có thể xây nhà trên ô Đất Thường');
+      }
+
+      const prop = await tx.property.findUnique({
+        where: { gameSessionId_position: { gameSessionId, position } },
+      });
+
+      if (!prop || prop.ownerId !== playerId) {
+        throw new Error('Bạn không sở hữu khu đất này');
+      }
+
+      if (prop.hotels >= 1) {
+        throw new Error('Khu đất này đã đạt cấp tối đa (Khách Sạn)');
+      }
+
+      const upgradeCost = cell.housePrice || 50;
+      if (player.balance < upgradeCost) {
+        throw new Error('Không đủ tiền để nâng cấp');
+      }
+
+      let newHouses = prop.houses;
+      let newHotels = prop.hotels;
+
+      if (prop.houses < 4) {
+        newHouses += 1;
+      } else {
+        newHouses = 0;
+        newHotels = 1;
+      }
+
+      const updatedPlayer = await tx.player.update({
+        where: { id: playerId },
+        data: { balance: player.balance - upgradeCost },
+      });
+
+      const updatedProp = await tx.property.update({
+        where: { id: prop.id },
+        data: { houses: newHouses, hotels: newHotels },
+      });
+
+      return {
+        player: updatedPlayer,
+        property: updatedProp,
+        auditCost: upgradeCost,
+      };
+    });
+
+    void this.ledger.flush([
+      {
+        gameSessionId,
+        fromPlayerId: playerId,
+        amount: result.auditCost,
+        reason: 'UPGRADE_PROPERTY',
+      },
+    ]);
+
+    return { player: result.player, property: result.property };
+  }
+
+  async payRent(gameSessionId: string, playerId: string, position: number) {
+    const result = await this.prisma.$transaction(async (tx) => {
+      const player = await tx.player.findUnique({ where: { id: playerId } });
+      if (!player) throw new NotFoundException('Người chơi không hợp lệ');
+
+      const prop = await tx.property.findUnique({
+        where: { gameSessionId_position: { gameSessionId, position } },
+      });
+      if (
+        !prop ||
+        !prop.ownerId ||
+        prop.ownerId === playerId ||
+        prop.isMortgaged
+      ) {
+        throw new Error('Ô không cần đóng tiền tô');
+      }
+
+      const cell = BOARD_CELLS[position];
+      if (cell.type === CellType.UTILITY) {
+        throw new Error(
+          'Ô Công Ty phải tung xúc xắc để tính tiền tô, không đóng tiền trực tiếp',
+        );
+      }
+      let rentAmount = cell.baseRent || 0;
+
+      if (cell.type === CellType.PROPERTY) {
+        if (prop.hotels > 0) rentAmount = cell.rentHotel || 0;
+        else if (prop.houses === 4) rentAmount = cell.rent4Houses || 0;
+        else if (prop.houses === 3) rentAmount = cell.rent3Houses || 0;
+        else if (prop.houses === 2) rentAmount = cell.rent2Houses || 0;
+        else if (prop.houses === 1) rentAmount = cell.rent1House || 0;
+      } else if (cell.type === CellType.RAILROAD) {
+        const ownedRailroads = await tx.property.count({
+          where: {
+            gameSessionId,
+            ownerId: prop.ownerId,
+            position: { in: [5, 15, 25, 35] },
+          },
+        });
+        rentAmount =
+          RAILROAD_RENTS[Math.min(Math.max(ownedRailroads - 1, 0), 3)];
+      }
+
+      const updatedPayer = await tx.player.update({
+        where: { id: playerId },
+        data: { balance: player.balance - rentAmount },
+      });
+
+      const owner = await tx.player.findUnique({ where: { id: prop.ownerId } });
+      if (owner) {
+        await tx.player.update({
+          where: { id: owner.id },
+          data: { balance: owner.balance + rentAmount },
+        });
+      }
+
+      const boardState = await tx.boardState.findUnique({
+        where: { gameSessionId },
+      });
+      let nextTurnId = boardState?.currentTurnId ?? null;
+      if (boardState?.pendingActionData) {
+        try {
+          const actionData = JSON.parse(boardState.pendingActionData) as {
+            nextTurnId?: string;
+          };
+          if (actionData.nextTurnId) nextTurnId = actionData.nextTurnId;
+        } catch {
+          // ignore
+        }
+      }
+
+      return {
+        rentAmount,
+        payerNewBalance: updatedPayer.balance,
+        ownerNewBalance: (owner?.balance ?? 0) + rentAmount,
+        ownerId: prop.ownerId,
+        nextTurnId,
+      };
+    });
+
+    void this.ledger.flush([
+      {
+        gameSessionId,
+        fromPlayerId: playerId,
+        toPlayerId: result.ownerId,
+        amount: result.rentAmount,
+        reason: 'PAY_RENT',
+      },
+    ]);
+
+    return result;
+  }
+
+  async resolveUtilityRent(
+    gameSessionId: string,
+    playerId: string,
+    position: number,
+  ) {
+    const result = await this.prisma.$transaction(async (tx) => {
+      const player = await tx.player.findUnique({ where: { id: playerId } });
+      if (!player) throw new NotFoundException('Người chơi không hợp lệ');
+
+      const prop = await tx.property.findUnique({
+        where: { gameSessionId_position: { gameSessionId, position } },
+      });
+      if (!prop || !prop.ownerId || prop.ownerId === playerId) {
+        throw new Error('Ô này không cần tính tiền tô');
+      }
+
+      const utilityDice = this.engine.rollDice();
+
+      const ownedUtilities = await tx.property.count({
+        where: {
+          gameSessionId,
+          ownerId: prop.ownerId,
+          position: { in: [12, 28] },
+        },
+      });
+      const multiplier =
+        ownedUtilities === 2 ? UTILITY_MULTIPLIER_2 : UTILITY_MULTIPLIER_1;
+      const rentAmount = utilityDice.total * multiplier;
+
+      const updatedPlayer = await tx.player.update({
+        where: { id: playerId },
+        data: { balance: player.balance - rentAmount },
+      });
+
+      const owner = await tx.player.findUnique({ where: { id: prop.ownerId } });
+      if (owner) {
+        await tx.player.update({
+          where: { id: owner.id },
+          data: { balance: owner.balance + rentAmount },
+        });
+      }
+
+      return {
+        utilityDice,
+        rentAmount,
+        multiplier,
+        ownerId: prop.ownerId,
+        newBalance: updatedPlayer.balance,
+      };
+    });
+
+    void this.ledger.flush([
+      {
+        gameSessionId,
+        fromPlayerId: playerId,
+        toPlayerId: result.ownerId,
+        amount: result.rentAmount,
+        reason: 'PAY_RENT',
+      },
+    ]);
+
+    return result;
+  }
+
+  async getPlayerProperties(gameSessionId: string, playerId: string) {
+    return this.prisma.property.findMany({
+      where: { gameSessionId, ownerId: playerId },
+      orderBy: { position: 'asc' },
+    });
+  }
+
+  async mortgageProperty(
+    gameSessionId: string,
+    playerId: string,
+    position: number,
+  ) {
+    const result = await this.prisma.$transaction(async (tx) => {
+      const prop = await tx.property.findUnique({
+        where: { gameSessionId_position: { gameSessionId, position } },
+      });
+      if (!prop || prop.ownerId !== playerId)
+        throw new Error('Không sở hữu khu đất này');
+      if (prop.houses > 0 || prop.hotels > 0)
+        throw new Error('Phải bán hết nhà/khách sạn trước khi thế chấp');
+      if (prop.isMortgaged) throw new Error('Khu đất đã bị thế chấp');
+
+      const cell = BOARD_CELLS[position];
+      const mortgageValue = Math.floor((cell.price || 0) / 2);
+
+      const player = await tx.player.findUnique({ where: { id: playerId } });
+      const mortgagedAtRoll = player!.rollCount ?? 0;
+      const updatedPlayer = await tx.player.update({
+        where: { id: playerId },
+        data: { balance: player!.balance + mortgageValue },
+      });
+
+      await tx.property.update({
+        where: { id: prop.id },
+        data: { isMortgaged: true, mortgagedAtRoll },
+      });
+
+      return {
+        player: updatedPlayer,
+        property: { ...prop, isMortgaged: true, mortgagedAtRoll },
+        mortgageValue,
+      };
+    });
+
+    void this.ledger.flush([
+      {
+        gameSessionId,
+        toPlayerId: playerId,
+        amount: result.mortgageValue,
+        reason: 'MORTGAGE',
+      },
+    ]);
+
+    return result;
+  }
+
+  async unmortgageProperty(
+    gameSessionId: string,
+    playerId: string,
+    position: number,
+  ) {
+    const result = await this.prisma.$transaction(async (tx) => {
+      const prop = await tx.property.findUnique({
+        where: { gameSessionId_position: { gameSessionId, position } },
+      });
+      if (!prop || prop.ownerId !== playerId)
+        throw new Error('Không sở hữu khu đất này');
+      if (!prop.isMortgaged) throw new Error('Khu đất chưa bị thế chấp');
+
+      const cell = BOARD_CELLS[position];
+      const mortgageValue = Math.floor((cell.price || 0) / 2);
+      const unmortgageCost = Math.ceil((mortgageValue * 11) / 10);
+
+      const player = await tx.player.findUnique({ where: { id: playerId } });
+      if (prop.mortgagedAtRoll !== null && prop.mortgagedAtRoll !== undefined) {
+        const rollsSinceMortgage =
+          (player!.rollCount ?? 0) - prop.mortgagedAtRoll;
+        const remainingRolls = Math.max(
+          0,
+          MORTGAGE_COOLDOWN_ROLLS - rollsSinceMortgage,
+        );
+        if (remainingRolls > 0) {
+          throw new Error(
+            `Cần đổ xúc xắc thêm ${remainingRolls} lần nữa mới có thể chuộc đất`,
+          );
+        }
+      }
+      if (player!.balance < unmortgageCost)
+        throw new Error('Không đủ tiền chuộc');
+
+      const updatedPlayer = await tx.player.update({
+        where: { id: playerId },
+        data: { balance: player!.balance - unmortgageCost },
+      });
+
+      await tx.property.update({
+        where: { id: prop.id },
+        data: { isMortgaged: false, mortgagedAtRoll: null },
+      });
+
+      return {
+        player: updatedPlayer,
+        property: { ...prop, isMortgaged: false, mortgagedAtRoll: null },
+        auditCost: unmortgageCost,
+      };
+    });
+
+    void this.ledger.flush([
+      {
+        gameSessionId,
+        fromPlayerId: playerId,
+        amount: result.auditCost,
+        reason: 'UNMORTGAGE',
+      },
+    ]);
+
+    return { player: result.player, property: result.property };
+  }
+}

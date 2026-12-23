@@ -1,0 +1,695 @@
+import { Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { PrismaService } from '../../prisma/prisma.service';
+
+type PrismaTx = Prisma.TransactionClient;
+
+export interface RankingEntry {
+  userId: string;
+  username: string;
+  playerId: string;
+  isBankrupt: boolean;
+  totalAssets: number;
+  rank?: number;
+}
+
+export const OFFLINE_TURN_SKIP_MS = 60_000;
+
+export type BankruptcyResult =
+  | { gameOver: true; ranking: RankingEntry[]; nextTurnId?: null }
+  | {
+      gameOver: false;
+      bankruptPlayerId?: string;
+      removed?: boolean;
+      nextTurnId?: string | null;
+    };
+
+export type VoteEndGameResult =
+  | {
+      gameOver: true;
+      ranking: RankingEntry[];
+      votes: string[];
+      threshold: number;
+    }
+  | {
+      gameOver: false;
+      votes: string[];
+      threshold: number;
+    };
+
+@Injectable()
+export class RoomService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  async joinRoom(
+    username: string,
+    roomId?: string,
+    userId?: string,
+    role: string = 'PLAYER',
+  ) {
+    return this.prisma.$transaction(async (tx: PrismaTx) => {
+      if (!userId) {
+        throw new NotFoundException('Bạn cần đăng nhập để vào phòng');
+      }
+
+      const user = await tx.user.findUnique({ where: { id: userId } });
+      if (!user) {
+        throw new NotFoundException('Tài khoản không tồn tại');
+      }
+
+      let session: { id: string; status: string } | null = null;
+      if (roomId) {
+        session = await tx.gameSession.findUnique({ where: { id: roomId } });
+        if (!session) {
+          session = await tx.gameSession.create({
+            data: { id: roomId, status: 'WAITING' },
+          });
+        }
+      } else {
+        session = await tx.gameSession.findFirst({
+          where: {
+            status: 'WAITING',
+            OR: [
+              { players: { some: { userId: user.id } } },
+              {
+                players: {
+                  some: {
+                    role: 'PLAYER',
+                    isBankrupt: false,
+                    connectionStatus: 'ONLINE',
+                  },
+                },
+              },
+            ],
+          },
+        });
+        if (!session) {
+          session = await tx.gameSession.create({
+            data: { status: 'WAITING' },
+          });
+        }
+      }
+
+      let boardState = await tx.boardState.findUnique({
+        where: { gameSessionId: session.id },
+      });
+      if (!boardState) {
+        boardState = await tx.boardState.create({
+          data: {
+            gameSessionId: session.id,
+            state: 'WAITING_ROLL',
+            version: 1,
+            currentTurnId: null,
+          },
+        });
+      }
+
+      let player = await tx.player.findFirst({
+        where: { userId: user.id, gameSessionId: session.id },
+      });
+
+      if (!player) {
+        const existingPlayersCount = await tx.player.count({
+          where: { gameSessionId: session.id, role: 'PLAYER' },
+        });
+        if (role === 'PLAYER' && existingPlayersCount >= 8) {
+          throw new Error(
+            'Phòng đã đầy người chơi (Tối đa 8 người). Vui lòng tham gia dưới tư cách Khán giả.',
+          );
+        }
+
+        player = await tx.player.create({
+          data: {
+            userId: user.id,
+            gameSessionId: session.id,
+            position: 0,
+            balance: 1500,
+            turnOrder: role === 'PLAYER' ? existingPlayersCount + 1 : 999,
+            role: role,
+          },
+        });
+
+        if (role === 'PLAYER' && existingPlayersCount === 0) {
+          await tx.boardState.update({
+            where: { gameSessionId: session.id },
+            data: { currentTurnId: player.id },
+          });
+        } else if (role === 'PLAYER' && boardState.currentTurnId) {
+          const currentTurnHolder = await tx.player.findUnique({
+            where: { id: boardState.currentTurnId },
+          });
+          const hasAnyRoll =
+            (await tx.player.count({
+              where: { gameSessionId: session.id, rollCount: { gt: 0 } },
+            })) > 0;
+          if (
+            (!currentTurnHolder ||
+              currentTurnHolder.connectionStatus === 'OFFLINE' ||
+              currentTurnHolder.isBankrupt) &&
+            !hasAnyRoll
+          ) {
+            await tx.boardState.update({
+              where: { gameSessionId: session.id },
+              data: {
+                currentTurnId: player.id,
+                state: 'WAITING_ROLL',
+                pendingActionData: null,
+              },
+            });
+          }
+        }
+      }
+
+      return {
+        sessionId: session.id,
+        playerId: player.id,
+        username: user.username,
+        userId: user.id,
+      };
+    });
+  }
+
+  async getPlayersInSession(gameSessionId: string) {
+    const players = await this.prisma.player.findMany({
+      where: { gameSessionId },
+      include: {
+        user: { select: { username: true } },
+        properties: true,
+      },
+      orderBy: { turnOrder: 'asc' },
+    });
+
+    const boardState = await this.prisma.boardState.findUnique({
+      where: { gameSessionId },
+    });
+
+    return {
+      players,
+      currentTurnId: boardState?.currentTurnId || null,
+    };
+  }
+
+  async getGameState(gameSessionId: string) {
+    const boardState = await this.prisma.boardState.findUnique({
+      where: { gameSessionId },
+    });
+    const players = await this.prisma.player.findMany({
+      where: { gameSessionId },
+      include: {
+        properties: true,
+        user: { select: { username: true } },
+      },
+      orderBy: { turnOrder: 'asc' },
+    });
+
+    let matchHistory: unknown = null;
+    if (boardState?.state === 'GAME_OVER') {
+      matchHistory = await this.prisma.matchHistory.findUnique({
+        where: { gameSessionId },
+      });
+    }
+
+    return { boardState, players, matchHistory };
+  }
+
+  async deleteRoom(gameSessionId: string) {
+    return this.prisma.$transaction(async (tx: PrismaTx) => {
+      await tx.property.deleteMany({ where: { gameSessionId } });
+      await tx.transaction.deleteMany({ where: { gameSessionId } });
+      await tx.boardState.deleteMany({ where: { gameSessionId } });
+      await tx.player.deleteMany({ where: { gameSessionId } });
+      await tx.gameSession.deleteMany({ where: { id: gameSessionId } });
+      return { success: true };
+    });
+  }
+
+  async resetGame(gameSessionId: string) {
+    return this.prisma.$transaction(async (tx: PrismaTx) => {
+      await tx.property.deleteMany({ where: { gameSessionId } });
+      await tx.transaction.deleteMany({ where: { gameSessionId } });
+
+      await tx.player.updateMany({
+        where: { gameSessionId },
+        data: { position: 0, balance: 1500, rollCount: 0 },
+      });
+
+      const firstPlayer = await tx.player.findFirst({
+        where: { gameSessionId, turnOrder: 1 },
+      });
+      if (firstPlayer) {
+        await tx.boardState.update({
+          where: { gameSessionId },
+          data: { currentTurnId: firstPlayer.id },
+        });
+      }
+    });
+  }
+
+  async calculateLeaderboard(
+    tx: PrismaTx,
+    gameSessionId: string,
+  ): Promise<RankingEntry[]> {
+    const players = await tx.player.findMany({
+      where: { gameSessionId, role: 'PLAYER' },
+      include: { user: true, properties: true },
+    });
+
+    const ranking: RankingEntry[] = players.map((p) => {
+      let totalAssets = p.balance;
+      if (!p.isBankrupt) {
+        p.properties.forEach((prop) => {
+          totalAssets += 100;
+          totalAssets += prop.houses * 50;
+          totalAssets += prop.hotels * 250;
+        });
+      }
+      return {
+        userId: p.userId,
+        username: p.user.username,
+        playerId: p.id,
+        isBankrupt: p.isBankrupt,
+        totalAssets: p.isBankrupt ? -1 : totalAssets,
+      };
+    });
+
+    ranking.sort((a, b) => b.totalAssets - a.totalAssets);
+
+    ranking.forEach((r, index) => {
+      r.rank = index + 1;
+    });
+
+    return ranking;
+  }
+
+  async declareBankruptcy(
+    gameSessionId: string,
+    playerId: string,
+  ): Promise<BankruptcyResult> {
+    return this.prisma.$transaction(async (tx: PrismaTx) => {
+      await tx.player.update({
+        where: { id: playerId },
+        data: { isBankrupt: true },
+      });
+
+      await tx.property.deleteMany({
+        where: { ownerId: playerId },
+      });
+
+      const activePlayers = await tx.player.count({
+        where: { gameSessionId, isBankrupt: false, role: 'PLAYER' },
+      });
+
+      if (activePlayers <= 1) {
+        await tx.boardState.update({
+          where: { gameSessionId },
+          data: { state: 'GAME_OVER' },
+        });
+
+        const ranking = await this.calculateLeaderboard(tx, gameSessionId);
+        const winner = ranking.find((r) => r.rank === 1);
+
+        const existingHistory = await tx.matchHistory.findUnique({
+          where: { gameSessionId },
+        });
+        if (!existingHistory) {
+          await tx.matchHistory.create({
+            data: {
+              gameSessionId,
+              winnerId: winner?.userId || 'unknown',
+              winnerName: winner?.username || 'unknown',
+              ranking: JSON.stringify(ranking),
+            },
+          });
+
+          const winnerUserId = winner?.userId;
+          const loserUserIds = ranking
+            .filter((r) => r.userId !== winnerUserId)
+            .map((r) => r.userId);
+
+          if (winnerUserId) {
+            await tx.user.update({
+              where: { id: winnerUserId },
+              data: { wins: { increment: 1 } },
+            });
+          }
+          if (loserUserIds.length > 0) {
+            await tx.user.updateMany({
+              where: { id: { in: loserUserIds } },
+              data: { losses: { increment: 1 } },
+            });
+          }
+        }
+
+        return { gameOver: true as const, ranking };
+      }
+
+      let nextTurnId: string | null = null;
+      const boardState = await tx.boardState.findUnique({
+        where: { gameSessionId },
+      });
+      if (boardState?.currentTurnId === playerId) {
+        const remainingPlayers = await tx.player.findMany({
+          where: { gameSessionId, isBankrupt: false, role: 'PLAYER' },
+          orderBy: { turnOrder: 'asc' },
+        });
+        const nextOnline = remainingPlayers.find(
+          (p) => p.connectionStatus === 'ONLINE',
+        );
+        nextTurnId = nextOnline?.id ?? remainingPlayers[0]?.id ?? null;
+        await tx.boardState.update({
+          where: { gameSessionId },
+          data: {
+            currentTurnId: nextTurnId,
+            state: 'WAITING_ROLL',
+            pendingActionData: null,
+          },
+        });
+      }
+
+      return {
+        gameOver: false as const,
+        bankruptPlayerId: playerId,
+        nextTurnId,
+      };
+    });
+  }
+
+  async leaveRoom(
+    gameSessionId: string,
+    playerId: string,
+  ): Promise<BankruptcyResult> {
+    const precheck = await this.prisma.$transaction(async (tx: PrismaTx) => {
+      const player = await tx.player.findUnique({
+        where: { id: playerId },
+        include: { properties: { select: { id: true } } },
+      });
+      if (!player || player.gameSessionId !== gameSessionId) {
+        return { shouldDeclareBankruptcy: false as const, nextTurnId: null };
+      }
+
+      const hasAnyRoll =
+        (await tx.player.count({
+          where: { gameSessionId, rollCount: { gt: 0 } },
+        })) > 0;
+
+      const canRemoveCleanly =
+        player.role === 'SPECTATOR' ||
+        (!hasAnyRoll && player.properties.length === 0);
+
+      if (!canRemoveCleanly) {
+        return { shouldDeclareBankruptcy: true as const, nextTurnId: null };
+      }
+
+      await tx.player.delete({ where: { id: playerId } });
+
+      const boardState = await tx.boardState.findUnique({
+        where: { gameSessionId },
+      });
+      let nextTurnId: string | null = boardState?.currentTurnId ?? null;
+
+      if (boardState?.currentTurnId === playerId) {
+        const remainingPlayers = await tx.player.findMany({
+          where: { gameSessionId, isBankrupt: false, role: 'PLAYER' },
+          orderBy: { turnOrder: 'asc' },
+        });
+        const nextOnline = remainingPlayers.find(
+          (p) => p.connectionStatus === 'ONLINE',
+        );
+        nextTurnId = nextOnline?.id ?? remainingPlayers[0]?.id ?? null;
+        await tx.boardState.update({
+          where: { gameSessionId },
+          data: {
+            currentTurnId: nextTurnId,
+            state: 'WAITING_ROLL',
+            pendingActionData: null,
+          },
+        });
+      }
+
+      return { shouldDeclareBankruptcy: false as const, nextTurnId };
+    });
+
+    if (precheck.shouldDeclareBankruptcy) {
+      return this.declareBankruptcy(gameSessionId, playerId);
+    }
+
+    return {
+      gameOver: false as const,
+      removed: true,
+      nextTurnId: precheck.nextTurnId,
+    };
+  }
+
+  async skipOfflineTurn(gameSessionId: string, requesterPlayerId: string) {
+    return this.prisma.$transaction(async (tx: PrismaTx) => {
+      const requester = await tx.player.findUnique({
+        where: { id: requesterPlayerId },
+      });
+      if (
+        !requester ||
+        requester.gameSessionId !== gameSessionId ||
+        requester.role !== 'PLAYER' ||
+        requester.isBankrupt
+      ) {
+        throw new Error('Bạn không có quyền bỏ qua lượt trong phòng này');
+      }
+
+      const boardState = await tx.boardState.findUnique({
+        where: { gameSessionId },
+      });
+      if (!boardState || !boardState.currentTurnId) {
+        throw new Error('Không tìm thấy lượt hiện tại');
+      }
+
+      const currentPlayer = await tx.player.findUnique({
+        where: { id: boardState.currentTurnId },
+      });
+      if (!currentPlayer) {
+        throw new Error('Không tìm thấy người chơi đang giữ lượt');
+      }
+
+      if (currentPlayer.connectionStatus !== 'OFFLINE') {
+        throw new Error('Người chơi đang trực tuyến, không thể bỏ qua lượt');
+      }
+
+      const offlineMs = Date.now() - new Date(currentPlayer.lastSeen).getTime();
+      if (offlineMs < OFFLINE_TURN_SKIP_MS) {
+        const remainingSec = Math.ceil(
+          (OFFLINE_TURN_SKIP_MS - offlineMs) / 1000,
+        );
+        throw new Error(
+          `Cần chờ thêm ${remainingSec} giây nữa mới có thể bỏ qua lượt`,
+        );
+      }
+
+      const activePlayers = await tx.player.findMany({
+        where: { gameSessionId, isBankrupt: false, role: 'PLAYER' },
+        orderBy: { turnOrder: 'asc' },
+      });
+
+      const currentIndex = activePlayers.findIndex(
+        (p) => p.id === currentPlayer.id,
+      );
+      const orderedAfter =
+        currentIndex >= 0
+          ? [
+              ...activePlayers.slice(currentIndex + 1),
+              ...activePlayers.slice(0, currentIndex),
+            ]
+          : activePlayers.filter((p) => p.id !== currentPlayer.id);
+
+      const nextOnline = orderedAfter.find(
+        (p) => p.connectionStatus === 'ONLINE',
+      );
+      const nextPlayer = nextOnline ?? orderedAfter[0];
+      if (!nextPlayer) {
+        throw new Error('Không có người chơi nào khác để chuyển lượt');
+      }
+
+      await tx.boardState.update({
+        where: { gameSessionId },
+        data: {
+          currentTurnId: nextPlayer.id,
+          state: 'WAITING_ROLL',
+          pendingActionData: null,
+        },
+      });
+
+      return {
+        skippedPlayerId: currentPlayer.id,
+        nextTurnId: nextPlayer.id,
+      };
+    });
+  }
+
+  async voteEndGame(
+    gameSessionId: string,
+    playerId: string,
+  ): Promise<VoteEndGameResult> {
+    return this.prisma.$transaction(async (tx: PrismaTx) => {
+      const boardState = await tx.boardState.findUnique({
+        where: { gameSessionId },
+      });
+      if (!boardState) throw new Error('BoardState not found');
+
+      const activePlayers = await tx.player.count({
+        where: { gameSessionId, isBankrupt: false, role: 'PLAYER' },
+      });
+
+      if (!boardState.endGameVotes.includes(playerId)) {
+        boardState.endGameVotes.push(playerId);
+        await tx.boardState.update({
+          where: { gameSessionId },
+          data: { endGameVotes: boardState.endGameVotes },
+        });
+      }
+
+      const threshold = Math.ceil(activePlayers * 0.75);
+      if (boardState.endGameVotes.length >= threshold) {
+        await tx.boardState.update({
+          where: { gameSessionId },
+          data: { state: 'GAME_OVER' },
+        });
+
+        const ranking = await this.calculateLeaderboard(tx, gameSessionId);
+        const winner = ranking.find((r) => r.rank === 1);
+
+        const existingHistory = await tx.matchHistory.findUnique({
+          where: { gameSessionId },
+        });
+        if (!existingHistory) {
+          await tx.matchHistory.create({
+            data: {
+              gameSessionId,
+              winnerId: winner?.userId || 'unknown',
+              winnerName: winner?.username || 'unknown',
+              ranking: JSON.stringify(ranking),
+            },
+          });
+
+          const winnerUserId = winner?.userId;
+          const loserUserIds = ranking
+            .filter((r) => r.userId !== winnerUserId)
+            .map((r) => r.userId);
+
+          if (winnerUserId) {
+            await tx.user.update({
+              where: { id: winnerUserId },
+              data: { wins: { increment: 1 } },
+            });
+          }
+          if (loserUserIds.length > 0) {
+            await tx.user.updateMany({
+              where: { id: { in: loserUserIds } },
+              data: { losses: { increment: 1 } },
+            });
+          }
+        }
+
+        return {
+          gameOver: true as const,
+          ranking,
+          votes: boardState.endGameVotes,
+          threshold,
+        };
+      }
+
+      return {
+        gameOver: false as const,
+        votes: boardState.endGameVotes,
+        threshold,
+      };
+    });
+  }
+
+  async cancelVoteEndGame(gameSessionId: string) {
+    return this.prisma.$transaction(async (tx: PrismaTx) => {
+      await tx.boardState.update({
+        where: { gameSessionId },
+        data: { endGameVotes: [] },
+      });
+      return { success: true };
+    });
+  }
+
+  /**
+   * Đánh dấu 1 player ONLINE và gắn socketId hiện tại — gọi khi client emit JOIN_ROOM.
+   */
+  async markPlayerOnline(playerId: string, socketId: string): Promise<void> {
+    await this.prisma.player.update({
+      where: { id: playerId },
+      data: {
+        socketId,
+        connectionStatus: 'ONLINE',
+        lastSeen: new Date(),
+      },
+    });
+  }
+
+  /**
+   * Đánh dấu player gắn với socketId này là OFFLINE — gọi khi socket disconnect.
+   * Dùng updateMany (không throw) vì socketId có thể không khớp player nào
+   * (ví dụ socket chưa từng JOIN_ROOM).
+   */
+  async markPlayerOffline(socketId: string): Promise<{
+    gameSessionId: string;
+    playerId: string;
+    lastSeen: Date;
+  } | null> {
+    const now = new Date();
+    const existing = this.prisma.player.findFirst
+      ? await this.prisma.player.findFirst({
+          where: { socketId },
+          select: { id: true, gameSessionId: true },
+        })
+      : null;
+
+    await this.prisma.player.updateMany({
+      where: { socketId },
+      data: {
+        connectionStatus: 'OFFLINE',
+        lastSeen: now,
+      },
+    });
+
+    if (!existing) return null;
+    return {
+      gameSessionId: existing.gameSessionId,
+      playerId: existing.id,
+      lastSeen: now,
+    };
+  }
+
+  /**
+   * Tự động xoá các GameSession đã bị bỏ hoang: toàn bộ player đều OFFLINE
+   * và lastSeen cũ hơn ngưỡng truyền vào. Trả về số phòng đã xoá.
+   */
+  async sweepAbandonedSessions(
+    staleAfterMs: number = 30 * 60 * 1000,
+  ): Promise<number> {
+    const threshold = new Date(Date.now() - staleAfterMs);
+
+    const sessions = await this.prisma.gameSession.findMany({
+      where: {
+        players: { some: {} },
+        NOT: {
+          players: {
+            some: {
+              OR: [
+                { connectionStatus: 'ONLINE' },
+                { lastSeen: { gte: threshold } },
+              ],
+            },
+          },
+        },
+      },
+      select: { id: true },
+    });
+
+    for (const session of sessions) {
+      await this.deleteRoom(session.id);
+    }
+
+    return sessions.length;
+  }
+}

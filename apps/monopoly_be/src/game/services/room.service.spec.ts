@@ -1,0 +1,317 @@
+import { Test, TestingModule } from '@nestjs/testing';
+import { RoomService } from './room.service';
+import { PrismaService } from '../../prisma/prisma.service';
+
+describe('RoomService', () => {
+  let service: RoomService;
+  let prisma: {
+    $transaction: jest.Mock;
+    user: { findUnique: jest.Mock };
+    player: {
+      findUnique: jest.Mock;
+      findFirst: jest.Mock;
+      findMany: jest.Mock;
+      count: jest.Mock;
+      create: jest.Mock;
+      update: jest.Mock;
+      updateMany: jest.Mock;
+      delete: jest.Mock;
+    };
+    gameSession: {
+      findUnique: jest.Mock;
+      findFirst: jest.Mock;
+      findMany: jest.Mock;
+      create: jest.Mock;
+    };
+    property: { deleteMany: jest.Mock };
+    transaction: { deleteMany: jest.Mock };
+    boardState: {
+      findUnique: jest.Mock;
+      create: jest.Mock;
+      update: jest.Mock;
+      deleteMany: jest.Mock;
+    };
+  };
+
+  beforeEach(async () => {
+    prisma = {
+      $transaction: jest.fn((fn: (tx: typeof prisma) => unknown) => fn(prisma)),
+      user: { findUnique: jest.fn() },
+      player: {
+        findUnique: jest.fn(),
+        findFirst: jest.fn(),
+        findMany: jest.fn(),
+        count: jest.fn(),
+        create: jest.fn(),
+        update: jest.fn(),
+        updateMany: jest.fn(),
+        delete: jest.fn(),
+      },
+      gameSession: {
+        findUnique: jest.fn(),
+        findFirst: jest.fn(),
+        findMany: jest.fn(),
+        create: jest.fn(),
+      },
+      property: { deleteMany: jest.fn() },
+      transaction: { deleteMany: jest.fn() },
+      boardState: {
+        findUnique: jest.fn(),
+        create: jest.fn(),
+        update: jest.fn(),
+        deleteMany: jest.fn(),
+      },
+    };
+
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [RoomService, { provide: PrismaService, useValue: prisma }],
+    }).compile();
+
+    service = module.get<RoomService>(RoomService);
+  });
+
+  describe('markPlayerOnline', () => {
+    it('cập nhật socketId, connectionStatus ONLINE và lastSeen', async () => {
+      prisma.player.update.mockResolvedValue({});
+
+      await service.markPlayerOnline('player-1', 'socket-abc');
+
+      expect(prisma.player.update).toHaveBeenCalledTimes(1);
+      const [args] = prisma.player.update.mock.calls[0] as [
+        {
+          where: { id: string };
+          data: { socketId: string; connectionStatus: string; lastSeen: Date };
+        },
+      ];
+      expect(args.where).toEqual({ id: 'player-1' });
+      expect(args.data.socketId).toBe('socket-abc');
+      expect(args.data.connectionStatus).toBe('ONLINE');
+      expect(args.data.lastSeen).toBeInstanceOf(Date);
+    });
+  });
+
+  describe('markPlayerOffline', () => {
+    it('cập nhật connectionStatus OFFLINE cho player khớp socketId', async () => {
+      prisma.player.updateMany.mockResolvedValue({ count: 1 });
+
+      await service.markPlayerOffline('socket-abc');
+
+      expect(prisma.player.updateMany).toHaveBeenCalledTimes(1);
+      const [args] = prisma.player.updateMany.mock.calls[0] as [
+        {
+          where: { socketId: string };
+          data: { connectionStatus: string; lastSeen: Date };
+        },
+      ];
+      expect(args.where).toEqual({ socketId: 'socket-abc' });
+      expect(args.data.connectionStatus).toBe('OFFLINE');
+      expect(args.data.lastSeen).toBeInstanceOf(Date);
+    });
+  });
+
+  describe('sweepAbandonedSessions', () => {
+    it('xoá các GameSession tìm được và trả về số lượng đã xoá', async () => {
+      prisma.gameSession.findMany.mockResolvedValue([
+        { id: 'session-1' },
+        { id: 'session-2' },
+      ]);
+      prisma.property.deleteMany.mockResolvedValue({ count: 0 });
+      prisma.transaction.deleteMany.mockResolvedValue({ count: 0 });
+      prisma.boardState.deleteMany.mockResolvedValue({ count: 0 });
+      const deleteRoomSpy = jest
+        .spyOn(service, 'deleteRoom')
+        .mockResolvedValue({ success: true });
+
+      const deletedCount = await service.sweepAbandonedSessions();
+
+      expect(deletedCount).toBe(2);
+      expect(deleteRoomSpy).toHaveBeenCalledWith('session-1');
+      expect(deleteRoomSpy).toHaveBeenCalledWith('session-2');
+    });
+
+    it('không xoá gì khi không có phòng bỏ hoang', async () => {
+      prisma.gameSession.findMany.mockResolvedValue([]);
+      const deleteRoomSpy = jest.spyOn(service, 'deleteRoom');
+
+      const deletedCount = await service.sweepAbandonedSessions();
+
+      expect(deletedCount).toBe(0);
+      expect(deleteRoomSpy).not.toHaveBeenCalled();
+    });
+
+    it('dùng đúng ngưỡng thời gian truyền vào để lọc lastSeen', async () => {
+      const nowSpy = jest.spyOn(Date, 'now').mockReturnValue(1_000_000_000);
+      prisma.gameSession.findMany.mockResolvedValue([]);
+
+      await service.sweepAbandonedSessions(10 * 60 * 1000);
+
+      const [args] = prisma.gameSession.findMany.mock.calls[0] as [
+        {
+          where: {
+            NOT: {
+              players: { some: { OR: [unknown, { lastSeen: { gte: Date } }] } };
+            };
+          };
+        },
+      ];
+      const thresholdUsed = args.where.NOT.players.some.OR[1].lastSeen.gte;
+      expect(thresholdUsed.getTime()).toBe(1_000_000_000 - 10 * 60 * 1000);
+
+      nowSpy.mockRestore();
+    });
+  });
+
+  describe('joinRoom — tránh ghép phòng ma toàn người OFFLINE', () => {
+    it('chỉ tìm phòng WAITING đang có người chơi ONLINE (hoặc chính user đó)', async () => {
+      prisma.user.findUnique.mockResolvedValue({
+        id: 'user-2',
+        username: 'bob',
+      });
+      prisma.gameSession.findFirst.mockResolvedValue(null);
+      prisma.gameSession.create.mockResolvedValue({
+        id: 'new-session',
+        status: 'WAITING',
+      });
+      prisma.boardState.findUnique.mockResolvedValue(null);
+      prisma.boardState.create.mockResolvedValue({
+        gameSessionId: 'new-session',
+        currentTurnId: null,
+      });
+      prisma.player.findFirst.mockResolvedValue(null);
+      prisma.player.count.mockResolvedValue(0);
+      prisma.player.create.mockResolvedValue({ id: 'player-2' });
+      prisma.boardState.update.mockResolvedValue({});
+
+      const res = await service.joinRoom('bob', undefined, 'user-2', 'PLAYER');
+
+      expect(prisma.gameSession.findFirst).toHaveBeenCalledWith({
+        where: {
+          status: 'WAITING',
+          OR: [
+            { players: { some: { userId: 'user-2' } } },
+            {
+              players: {
+                some: {
+                  role: 'PLAYER',
+                  isBankrupt: false,
+                  connectionStatus: 'ONLINE',
+                },
+              },
+            },
+          ],
+        },
+      });
+      expect(res.sessionId).toBe('new-session');
+    });
+  });
+
+  describe('leaveRoom — rời phòng trước khi ván bắt đầu', () => {
+    it('xoá hẳn player và chuyển lượt sang người ONLINE kế tiếp mà không kết thúc game', async () => {
+      prisma.player.findUnique.mockResolvedValue({
+        id: 'player-1',
+        gameSessionId: 'session-1',
+        role: 'PLAYER',
+        properties: [],
+      });
+      prisma.player.count.mockResolvedValue(0); // chưa ai đổ xúc xắc
+      prisma.player.delete.mockResolvedValue({ id: 'player-1' });
+      prisma.boardState.findUnique.mockResolvedValue({
+        gameSessionId: 'session-1',
+        currentTurnId: 'player-1',
+      });
+      prisma.player.findMany.mockResolvedValue([
+        { id: 'player-2', connectionStatus: 'ONLINE', turnOrder: 2 },
+      ]);
+      prisma.boardState.update.mockResolvedValue({});
+
+      const result = await service.leaveRoom('session-1', 'player-1');
+
+      expect(prisma.player.delete).toHaveBeenCalledWith({
+        where: { id: 'player-1' },
+      });
+      expect(prisma.boardState.update).toHaveBeenCalledWith({
+        where: { gameSessionId: 'session-1' },
+        data: {
+          currentTurnId: 'player-2',
+          state: 'WAITING_ROLL',
+          pendingActionData: null,
+        },
+      });
+      expect(result).toEqual({
+        gameOver: false,
+        removed: true,
+        nextTurnId: 'player-2',
+      });
+    });
+  });
+
+  describe('skipOfflineTurn — bỏ qua lượt người OFFLINE sau 1 phút', () => {
+    it('chặn bỏ qua lượt khi người giữ lượt chưa OFFLINE đủ 60 giây', async () => {
+      const nowSpy = jest.spyOn(Date, 'now').mockReturnValue(1_000_000_000);
+      prisma.player.findUnique
+        .mockResolvedValueOnce({
+          id: 'player-2',
+          gameSessionId: 'session-1',
+          role: 'PLAYER',
+          isBankrupt: false,
+        })
+        .mockResolvedValueOnce({
+          id: 'player-1',
+          connectionStatus: 'OFFLINE',
+          lastSeen: new Date(1_000_000_000 - 25_000),
+        });
+      prisma.boardState.findUnique.mockResolvedValue({
+        gameSessionId: 'session-1',
+        currentTurnId: 'player-1',
+      });
+
+      await expect(
+        service.skipOfflineTurn('session-1', 'player-2'),
+      ).rejects.toThrow('Cần chờ thêm 35 giây nữa mới có thể bỏ qua lượt');
+
+      nowSpy.mockRestore();
+    });
+
+    it('chuyển lượt sang người ONLINE kế tiếp khi đã OFFLINE >= 60 giây', async () => {
+      const nowSpy = jest.spyOn(Date, 'now').mockReturnValue(1_000_000_000);
+      prisma.player.findUnique
+        .mockResolvedValueOnce({
+          id: 'player-2',
+          gameSessionId: 'session-1',
+          role: 'PLAYER',
+          isBankrupt: false,
+        })
+        .mockResolvedValueOnce({
+          id: 'player-1',
+          connectionStatus: 'OFFLINE',
+          lastSeen: new Date(1_000_000_000 - 65_000),
+        });
+      prisma.boardState.findUnique.mockResolvedValue({
+        gameSessionId: 'session-1',
+        currentTurnId: 'player-1',
+      });
+      prisma.player.findMany.mockResolvedValue([
+        { id: 'player-1', connectionStatus: 'OFFLINE', turnOrder: 1 },
+        { id: 'player-2', connectionStatus: 'ONLINE', turnOrder: 2 },
+      ]);
+      prisma.boardState.update.mockResolvedValue({});
+
+      const result = await service.skipOfflineTurn('session-1', 'player-2');
+
+      expect(result).toEqual({
+        skippedPlayerId: 'player-1',
+        nextTurnId: 'player-2',
+      });
+      expect(prisma.boardState.update).toHaveBeenCalledWith({
+        where: { gameSessionId: 'session-1' },
+        data: {
+          currentTurnId: 'player-2',
+          state: 'WAITING_ROLL',
+          pendingActionData: null,
+        },
+      });
+
+      nowSpy.mockRestore();
+    });
+  });
+});

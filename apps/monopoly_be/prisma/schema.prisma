@@ -1,0 +1,115 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+}
+
+model User {
+  id        String   @id @default(uuid())
+  email     String   @unique
+  username  String   @unique
+  wins      Int      @default(0)
+  losses    Int      @default(0)
+  createdAt DateTime @default(now())
+
+  players   Player[]
+}
+
+model GameSession {
+  id          String   @id @default(uuid())
+  status      String   @default("WAITING") // WAITING, PLAYING, FINISHED
+  version     Int      @default(1)         // Optimistic Concurrency Control (Version tracking)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  players       Player[]
+  properties    Property[]
+  transactions  Transaction[]
+  boardState    BoardState?
+
+  @@index([status])
+}
+
+model Player {
+  id               String   @id @default(uuid())
+  userId           String
+  gameSessionId    String
+  socketId         String?  // ID của Socket kết nối hiện tại
+  connectionStatus String   @default("ONLINE") // ONLINE, OFFLINE
+  lastSeen         DateTime @default(now()) // Phục vụ xử lý F5, ngắt kết nối tạm thời
+  
+  position         Int      @default(0) // Ô 0 - 39
+  balance          Int      @default(1500)
+  isBankrupt       Boolean  @default(false)
+  role             String   @default("PLAYER") // "PLAYER" or "SPECTATOR"
+  jailTurns        Int      @default(0)
+  doublesCount     Int      @default(0)
+  rollCount        Int      @default(0)
+  getOutOfJailFreeCards Int @default(0)
+  turnOrder        Int      // Thứ tự đi (1, 2, 3, 4)
+
+  user             User        @relation(fields: [userId], references: [id])
+  gameSession      GameSession @relation(fields: [gameSessionId], references: [id])
+
+  properties       Property[]
+  transactionsSent Transaction[] @relation("FromPlayer")
+  transactionsRecv Transaction[] @relation("ToPlayer")
+
+  @@index([userId])
+  @@index([gameSessionId, isBankrupt, role])
+  @@index([gameSessionId, turnOrder])
+}
+
+model Property {
+  id            String   @id @default(uuid())
+  gameSessionId String
+  position      Int      
+  ownerId       String?
+  isMortgaged     Boolean  @default(false) // Thế chấp
+  mortgagedAtRoll Int?     // Lượt đổ xúc xắc lúc thế chấp (cần đổ thêm >= 2 lần mới được chuộc)
+  houses          Int      @default(0)
+  hotels          Int      @default(0)
+
+  gameSession   GameSession @relation(fields: [gameSessionId], references: [id])
+  owner         Player?     @relation(fields: [ownerId], references: [id])
+
+  @@unique([gameSessionId, position]) // Mỗi ô đất trong 1 phòng là duy nhất
+  @@index([ownerId])
+}
+
+model Transaction {
+  id            String   @id @default(uuid())
+  gameSessionId String
+  fromPlayerId  String?  // Null = Bank
+  toPlayerId    String?  // Null = Bank
+  amount        Int
+  reason        String   // RENT, BUY, TAX, PASS_GO
+  createdAt     DateTime @default(now())
+
+  gameSession   GameSession @relation(fields: [gameSessionId], references: [id])
+  fromPlayer    Player?     @relation("FromPlayer", fields: [fromPlayerId], references: [id])
+  toPlayer      Player?     @relation("ToPlayer", fields: [toPlayerId], references: [id])
+}
+
+model BoardState {
+  id               String   @id @default(uuid())
+  gameSessionId    String   @unique
+  currentTurnId    String?  // ID của Player đang đến lượt
+  state            String   // WAITING_ROLL, WAITING_BUY, WAITING_PAY, WAITING_CARD, GAME_OVER
+  pendingActionData String? // JSON lưu dữ liệu trạng thái chờ (để phục hồi khi F5)
+  version          Int      @default(1) // Đảm bảo đồng bộ Event theo đúng thứ tự trên Client
+  endGameVotes     String[] @default([]) // ID của những người vote nghỉ game
+  
+  gameSession      GameSession @relation(fields: [gameSessionId], references: [id])
+}
+
+model MatchHistory {
+  id            String   @id @default(uuid())
+  gameSessionId String   @unique
+  winnerId      String
+  winnerName    String
+  ranking       String   // JSON [{ userId, username, totalAssets, rank }]
+  createdAt     DateTime @default(now())
+}

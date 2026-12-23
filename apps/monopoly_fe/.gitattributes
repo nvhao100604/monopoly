@@ -1,0 +1,12 @@
+# Chuẩn hóa line ending: mọi file text luôn lưu LF trong repo, bất kể OS checkout ra là gì.
+# Tránh tình trạng core.autocrlf=true trên Windows khiến git status báo "modified" giả
+# hàng loạt file không ai thực sự sửa.
+* text=auto eol=lf
+
+# Binary — không convert line ending
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.pdf binary

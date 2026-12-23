@@ -87,6 +87,9 @@
   - Prisma schema & migration `20261223095000_add_mortgage_cooldown_rolls`: thêm `Player.rollCount` và `Property.mortgagedAtRoll`.
   - Backend (`turn.service.ts`, `property.service.ts`, `room.service.ts`, `game.gateway.ts`): tăng `rollCount` mỗi lần tung xúc xắc (reset về 0 khi `resetGame`), lưu `mortgagedAtRoll` khi thế chấp, chặn `unmortgageProperty` khi chưa đổ thêm ít nhất 2 lần, và sửa sai số dấu phẩy động `* 1.1` sang `Math.ceil((mortgageValue * 11) / 10)`.
   - Frontend (`PhaserGame.tsx`): đồng bộ `rollCount`/`mortgagedAtRoll`, khóa nút `CHUỘC` và hiển thị `CHỜ X LẦN ĐỔ` ở cả kho tài sản lẫn Property Modal.
+- [x] **Ràng buộc chống phòng "ma" & kẹt lượt người OFFLINE (timeout 1 phút) (`apps/monopoly_be` + `apps/monopoly_fe`)**:
+  - Backend (`room.service.ts`, `game.gateway.ts`): (1) `joinRoom` không nhập `roomId` chỉ ghép vào phòng `WAITING` có `PLAYER` đang `ONLINE` (hoặc chính user đó), và tự chuyển `currentTurnId` nếu người giữ lượt ban đầu `OFFLINE` khi chưa ai đổ xúc xắc; (2) `leaveRoom` xoá hẳn player chưa bắt đầu chơi và tự chuyển `currentTurnId` sang người `ONLINE` kế tiếp (cả trong `declareBankruptcy`); (3) phát `PLAYER_STATUS_CHANGED` khi `ONLINE`/`OFFLINE` và thêm `SKIP_OFFLINE_TURN` (`OFFLINE_TURN_SKIP_MS = 60_000`) cho phép bỏ qua lượt sau 60 giây.
+  - Frontend (`socket.service.ts`, `PlayerScoreboard.tsx`, `PhaserGame.tsx`): hiển thị badge `OFF` trên thẻ người chơi, chờ ack `LEAVE_ROOM` trước khi rời trang, và hiển thị bộ đếm ngược 60s + nút "Bỏ qua lượt người OFFLINE".
 
 ## Sprint 5: Production Deployment & Polish
 - [x] Giai đoạn 1: Deploy Backend (Railway/Render) & cấu hình CORS.

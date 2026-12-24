@@ -10,6 +10,8 @@ import { WsThrottlerGuard } from './guards/ws-throttler.guard';
 import { LatencyLoggingInterceptor } from './guards/latency-logging.interceptor';
 import { RoomCleanupScheduler } from './services/room-cleanup.scheduler';
 import { TransactionLedgerService } from './services/transaction-ledger.service';
+import { ChatService } from './services/chat.service';
+import { InteractionService } from './services/interaction.service';
 
 @Module({
   controllers: [GameController],
@@ -24,7 +26,16 @@ import { TransactionLedgerService } from './services/transaction-ledger.service'
     LatencyLoggingInterceptor,
     RoomCleanupScheduler,
     TransactionLedgerService,
+    ChatService,
+    InteractionService,
   ],
-  exports: [RoomService, TurnService, PropertyService, ActionService],
+  exports: [
+    RoomService,
+    TurnService,
+    PropertyService,
+    ActionService,
+    ChatService,
+    InteractionService,
+  ],
 })
 export class GameModule {}

@@ -13,7 +13,12 @@ import { RoomService } from './services/room.service';
 import { TurnService } from './services/turn.service';
 import { PropertyService } from './services/property.service';
 import { ActionService } from './services/action.service';
-import { GameCard } from './constants/board.constant';
+import { ChatService } from './services/chat.service';
+import {
+  InteractionService,
+  type TalismanStamp,
+} from './services/interaction.service';
+import { CardAction, GameCard } from './constants/board.constant';
 import { WsThrottlerGuard } from './guards/ws-throttler.guard';
 import { LatencyLoggingInterceptor } from './guards/latency-logging.interceptor';
 import { corsOptions } from '../config/cors.config';
@@ -34,13 +39,73 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
   @WebSocketServer()
   server: Server;
 
+  // Map socket.id -> thông tin player đã xác thực từ DB khi JOIN_ROOM để tránh giả mạo tên/playerId
+  private readonly socketPlayers = new Map<
+    string,
+    { gameSessionId: string; playerId: string; username: string; role: string }
+  >();
+
   constructor(
     private readonly roomService: RoomService,
     private readonly turnService: TurnService,
     private readonly propertyService: PropertyService,
     private readonly actionService: ActionService,
     private readonly wsThrottlerGuard: WsThrottlerGuard,
-  ) {}
+    private readonly chatService: ChatService,
+    private readonly interactionService: InteractionService,
+  ) {
+    this.interactionService.registerActiveRoomChecker((sessionId) =>
+      this.hasActiveSocketsInRoom(sessionId),
+    );
+  }
+
+  private hasActiveSocketsInRoom(sessionId: string): boolean {
+    if (!sessionId) return false;
+    for (const info of this.socketPlayers.values()) {
+      if (info.gameSessionId === sessionId) return true;
+    }
+    const serverLike = this.server as unknown as {
+      adapter?: { rooms?: Map<string, Set<string>> };
+      of?: (nsp: string) => { adapter?: { rooms?: Map<string, Set<string>> } };
+    } | null;
+    const roomSet =
+      serverLike?.adapter?.rooms?.get(sessionId) ??
+      serverLike?.of?.('/game')?.adapter?.rooms?.get(sessionId);
+    return Boolean(roomSet && roomSet.size > 0);
+  }
+
+  private emitTalismanTriggered(
+    sessionId: string,
+    victimPlayerId: string,
+    tilePosition: number,
+    triggered: readonly TalismanStamp[],
+    fallbackVictimName?: string,
+  ): void {
+    if (triggered.length === 0) return;
+    let victimUsername = fallbackVictimName ?? '';
+    if (!victimUsername) {
+      for (const info of this.socketPlayers.values()) {
+        if (
+          info.gameSessionId === sessionId &&
+          info.playerId === victimPlayerId
+        ) {
+          victimUsername = info.username;
+          break;
+        }
+      }
+    }
+    const ownerUsernames = Array.from(
+      new Set(triggered.map((t) => t.username)),
+    );
+    this.server.to(sessionId).emit('TALISMAN_TRIGGERED', {
+      sessionId,
+      tilePosition,
+      victimPlayerId,
+      victimUsername: victimUsername || 'Người chơi',
+      ownerUsernames,
+      talismanIds: triggered.map((t) => t.id),
+    });
+  }
 
   handleConnection(client: Socket) {
     console.log(`Client connected: ${client.id}`);
@@ -49,6 +114,15 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
   async handleDisconnect(client: Socket) {
     console.log(`Client disconnected: ${client.id}`);
     this.wsThrottlerGuard.clearClient(client.id);
+    const bound = this.socketPlayers.get(client.id);
+    this.socketPlayers.delete(client.id);
+    if (bound) {
+      client.volatile.to(bound.gameSessionId).emit('CHAT_TYPING', {
+        playerId: bound.playerId,
+        username: bound.username,
+        isTyping: false,
+      });
+    }
     const offlineInfo = await this.roomService.markPlayerOffline(client.id);
     if (offlineInfo) {
       this.server.to(offlineInfo.gameSessionId).emit('PLAYER_STATUS_CHANGED', {
@@ -71,7 +145,13 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
       // But if there's legacy socket join code, we might need a workaround. Wait, the REST API does joinRoom now.
       // If this is just to join the socket room:
       await client.join(gameSessionId);
-      await this.roomService.markPlayerOnline(playerId, client.id);
+      const onlineInfo = await this.roomService.markPlayerOnline(
+        playerId,
+        client.id,
+      );
+      if (onlineInfo) {
+        this.socketPlayers.set(client.id, onlineInfo);
+      }
       console.log(`Player ${playerId} joined room ${gameSessionId} as ${role}`);
 
       client.to(gameSessionId).emit('PLAYER_JOINED', {
@@ -99,10 +179,15 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
     try {
       const { gameSessionId, playerId } = payload;
 
+      const activeTalismans =
+        this.interactionService.getActiveTalismans(gameSessionId);
+
       const result = await this.turnService.rollAndMove(
         gameSessionId,
         playerId,
+        activeTalismans,
       );
+      this.interactionService.ensureCurrentTurn(gameSessionId, playerId);
 
       this.server.to(gameSessionId).emit('PLAYER_MOVED', {
         playerId,
@@ -123,10 +208,23 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
         rollCount: result.player.rollCount,
         forceStayInJail: result.forceStayInJail,
         wentToJailByDoubles: result.wentToJailByDoubles,
+        rolledDoubleToGetOutOfJail: result.rolledDoubleToGetOutOfJail,
         isGoToJail: result.isGoToJail,
         needsUtilityRoll: result.needsUtilityRoll,
         utilityMultiplier: result.utilityMultiplier,
+        cursedHit: result.cursedHit,
       });
+
+      if (result.cursedHit && result.triggeredTalismans.length > 0) {
+        const bound = this.socketPlayers.get(client.id);
+        this.emitTalismanTriggered(
+          gameSessionId,
+          playerId,
+          result.naturalPosition,
+          result.triggeredTalismans,
+          bound?.playerId === playerId ? bound.username : undefined,
+        );
+      }
 
       return { status: 'success', event: 'ROLL_DICE' };
     } catch (error: unknown) {
@@ -180,7 +278,7 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
       );
 
       if (result.skipped) {
-        this.server.to(gameSessionId).emit('TURN_ENDED', {
+        this.emitTurnEnded(gameSessionId, {
           nextTurnId: result.nextTurnId,
         });
       } else {
@@ -266,6 +364,8 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
     try {
       const { gameSessionId } = payload;
       await this.roomService.resetGame(gameSessionId);
+      this.chatService.clearRoom(gameSessionId);
+      this.interactionService.clearRoom(gameSessionId);
 
       this.server.to(gameSessionId).emit('GAME_RESET');
 
@@ -283,6 +383,8 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
     try {
       const { gameSessionId } = payload;
       await this.roomService.deleteRoom(gameSessionId);
+      this.chatService.clearRoom(gameSessionId);
+      this.interactionService.clearRoom(gameSessionId);
       this.server.to(gameSessionId).emit('ROOM_DELETED');
       return { status: 'success', event: 'DELETE_ROOM' };
     } catch (error: unknown) {
@@ -329,10 +431,50 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
         isCardEffect: result.isCardEffect,
       });
 
+      const isCardMovement =
+        !result.isGoToJail &&
+        typeof result.newPosition === 'number' &&
+        (card?.action === CardAction.MOVE_TO ||
+          card?.action === CardAction.MOVE_BY ||
+          card?.action === CardAction.ADVANCE_TO_NEAREST_RAILROAD ||
+          card?.action === CardAction.ADVANCE_TO_NEAREST_UTILITY);
+
+      if (isCardMovement) {
+        const triggered = this.interactionService.findTriggeredTalismans(
+          gameSessionId,
+          playerId,
+          result.newPosition,
+        );
+        if (triggered.length > 0) {
+          const bound = this.socketPlayers.get(client.id);
+          this.emitTalismanTriggered(
+            gameSessionId,
+            playerId,
+            result.newPosition,
+            triggered,
+            bound?.playerId === playerId ? bound.username : undefined,
+          );
+        }
+      }
+
       return { status: 'success', event: 'APPLY_CARD_EFFECT' };
     } catch (error: unknown) {
       return { status: 'error', message: getErrorMessage(error) };
     }
+  }
+
+  private emitTurnEnded(
+    gameSessionId: string,
+    payload: { nextTurnId: string | null; skippedOfflinePlayerId?: string },
+  ) {
+    const talismansCleared = this.interactionService.advanceTurn(
+      gameSessionId,
+      payload.nextTurnId,
+    );
+    this.server.to(gameSessionId).emit('TURN_ENDED', {
+      ...payload,
+      talismansCleared,
+    });
   }
 
   @SubscribeMessage('END_TURN')
@@ -343,7 +485,7 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
     try {
       const { gameSessionId, nextTurnId } = payload;
       await this.turnService.endTurn(gameSessionId, nextTurnId);
-      this.server.to(gameSessionId).emit('TURN_ENDED', { nextTurnId });
+      this.emitTurnEnded(gameSessionId, { nextTurnId });
       return { status: 'success', event: 'END_TURN' };
     } catch (error: unknown) {
       return { status: 'error', message: getErrorMessage(error) };
@@ -503,9 +645,7 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
       if (result.auctionStarted) {
         this.server.to(gameSessionId).emit('AUCTION_STARTED', result);
       } else {
-        this.server
-          .to(gameSessionId)
-          .emit('TURN_ENDED', { nextTurnId: result.nextTurnId });
+        this.emitTurnEnded(gameSessionId, { nextTurnId: result.nextTurnId });
       }
       return { status: 'success', event: 'DECLINE_PROPERTY' };
     } catch (error: unknown) {
@@ -528,9 +668,7 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
       );
       if (result.auctionEnded) {
         this.server.to(gameSessionId).emit('AUCTION_ENDED', result);
-        this.server
-          .to(gameSessionId)
-          .emit('TURN_ENDED', { nextTurnId: result.nextTurnId });
+        this.emitTurnEnded(gameSessionId, { nextTurnId: result.nextTurnId });
       } else {
         this.server.to(gameSessionId).emit('AUCTION_UPDATED', result);
       }
@@ -550,9 +688,7 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
       const result = await this.actionService.passBid(gameSessionId, playerId);
       if (result.auctionEnded) {
         this.server.to(gameSessionId).emit('AUCTION_ENDED', result);
-        this.server
-          .to(gameSessionId)
-          .emit('TURN_ENDED', { nextTurnId: result.nextTurnId });
+        this.emitTurnEnded(gameSessionId, { nextTurnId: result.nextTurnId });
       } else {
         this.server.to(gameSessionId).emit('AUCTION_UPDATED', result);
       }
@@ -577,13 +713,13 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
       this.server.to(gameSessionId).emit('PLAYER_BANKRUPT', { playerId });
 
       if (result.gameOver) {
+        this.chatService.clearRoom(gameSessionId);
+        this.interactionService.clearRoom(gameSessionId);
         this.server
           .to(gameSessionId)
           .emit('GAME_OVER', { ranking: result.ranking });
       } else if (result.nextTurnId) {
-        this.server
-          .to(gameSessionId)
-          .emit('TURN_ENDED', { nextTurnId: result.nextTurnId });
+        this.emitTurnEnded(gameSessionId, { nextTurnId: result.nextTurnId });
       }
       return { status: 'success', event: 'DECLARE_BANKRUPTCY' };
     } catch (error: unknown) {
@@ -611,13 +747,13 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
       }
 
       if (result.gameOver) {
+        this.chatService.clearRoom(gameSessionId);
+        this.interactionService.clearRoom(gameSessionId);
         this.server
           .to(gameSessionId)
           .emit('GAME_OVER', { ranking: result.ranking });
       } else if (result.nextTurnId) {
-        this.server
-          .to(gameSessionId)
-          .emit('TURN_ENDED', { nextTurnId: result.nextTurnId });
+        this.emitTurnEnded(gameSessionId, { nextTurnId: result.nextTurnId });
       }
       return { status: 'success', event: 'LEAVE_ROOM' };
     } catch (error: unknown) {
@@ -637,7 +773,7 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
         playerId,
       );
 
-      this.server.to(gameSessionId).emit('TURN_ENDED', {
+      this.emitTurnEnded(gameSessionId, {
         nextTurnId: result.nextTurnId,
         skippedOfflinePlayerId: result.skippedPlayerId,
       });
@@ -667,6 +803,8 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
       });
 
       if (result.gameOver) {
+        this.chatService.clearRoom(gameSessionId);
+        this.interactionService.clearRoom(gameSessionId);
         this.server
           .to(gameSessionId)
           .emit('GAME_OVER', { ranking: result.ranking });
@@ -691,5 +829,311 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
     } catch (error: unknown) {
       return { status: 'error', message: getErrorMessage(error) };
     }
+  }
+
+  @SubscribeMessage('GET_CHAT_HISTORY')
+  handleGetChatHistory(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() payload: { gameSessionId?: string; sessionId?: string },
+  ) {
+    const bound = this.socketPlayers.get(client.id);
+    const sessionId =
+      bound?.gameSessionId ??
+      payload?.sessionId ??
+      payload?.gameSessionId ??
+      '';
+    return {
+      ok: true,
+      messages: this.chatService.getHistory(sessionId),
+    };
+  }
+
+  @SubscribeMessage('SEND_CHAT')
+  async handleSendChat(
+    @ConnectedSocket() client: Socket,
+    @MessageBody()
+    payload: {
+      gameSessionId?: string;
+      sessionId?: string;
+      playerId?: string;
+      username?: string;
+      text: string;
+    },
+  ) {
+    const bound = this.socketPlayers.get(client.id);
+    const sessionId =
+      bound?.gameSessionId ??
+      payload?.sessionId ??
+      payload?.gameSessionId ??
+      '';
+    const playerId = bound?.playerId ?? payload?.playerId ?? '';
+    const username = bound?.username ?? payload?.username ?? 'Người chơi';
+    const text = payload?.text ?? '';
+
+    const participantsMap = new Map<string, string>();
+    if (sessionId && text.includes('@')) {
+      for (const info of this.socketPlayers.values()) {
+        if (info.gameSessionId === sessionId) {
+          participantsMap.set(info.playerId, info.username);
+        }
+      }
+      try {
+        const roomData = await this.roomService.getPlayersInSession(sessionId);
+        for (const p of roomData.players) {
+          if (p.id && p.user?.username) {
+            participantsMap.set(p.id, p.user.username);
+          }
+        }
+      } catch {
+        // Fallback sang danh sách socket đang kết nối nếu truy vấn DB lỗi
+      }
+    }
+
+    const participants = Array.from(participantsMap.entries()).map(
+      ([id, name]) => ({
+        playerId: id,
+        username: name,
+      }),
+    );
+
+    const result = this.chatService.addMessage({
+      sessionId,
+      playerId,
+      username,
+      text,
+      participants,
+    });
+
+    if (!result.ok) {
+      return { ok: false, error: result.error };
+    }
+
+    this.server.to(sessionId).emit('CHAT_MESSAGE', result.message);
+    client.volatile.to(sessionId).emit('CHAT_TYPING', {
+      playerId,
+      username,
+      isTyping: false,
+    });
+
+    return { ok: true, id: result.message.id, message: result.message };
+  }
+
+  @SubscribeMessage('CHAT_TYPING')
+  handleChatTyping(
+    @ConnectedSocket() client: Socket,
+    @MessageBody()
+    payload: {
+      gameSessionId?: string;
+      sessionId?: string;
+      playerId?: string;
+      username?: string;
+      isTyping: boolean;
+    },
+  ) {
+    const bound = this.socketPlayers.get(client.id);
+    const sessionId =
+      bound?.gameSessionId ??
+      payload?.sessionId ??
+      payload?.gameSessionId ??
+      '';
+    const playerId = bound?.playerId ?? payload?.playerId ?? '';
+    const username = bound?.username ?? payload?.username ?? 'Người chơi';
+
+    if (!sessionId || !playerId) return;
+
+    client.volatile.to(sessionId).emit('CHAT_TYPING', {
+      playerId,
+      username,
+      isTyping: Boolean(payload?.isTyping),
+    });
+  }
+
+  private async resolveRoomParticipantsMap(
+    sessionId: string,
+    mustIncludeIds: string[] = [],
+  ): Promise<Map<string, string>> {
+    const map = new Map<string, string>();
+    if (!sessionId) return map;
+
+    for (const info of this.socketPlayers.values()) {
+      if (info.gameSessionId === sessionId) {
+        map.set(info.playerId, info.username);
+      }
+    }
+
+    const missingAny = mustIncludeIds.some((id) => id && !map.has(id));
+    if (map.size === 0 || missingAny) {
+      try {
+        const roomData = await this.roomService.getPlayersInSession(sessionId);
+        for (const p of roomData.players) {
+          if (p.id && p.user?.username) {
+            map.set(p.id, p.user.username);
+          }
+        }
+      } catch {
+        // Fallback sang danh sách socketPlayers hiện có trong RAM
+      }
+    }
+
+    return map;
+  }
+
+  @SubscribeMessage('GET_ACTIVE_TALISMANS')
+  handleGetActiveTalismans(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() payload: { gameSessionId?: string; sessionId?: string },
+  ) {
+    const bound = this.socketPlayers.get(client.id);
+    const sessionId =
+      bound?.gameSessionId ??
+      payload?.sessionId ??
+      payload?.gameSessionId ??
+      '';
+    return {
+      ok: true,
+      talismans: this.interactionService.getActiveTalismans(sessionId),
+      usedPlayerIds:
+        this.interactionService.getUsedTalismanPlayerIds(sessionId),
+    };
+  }
+
+  @SubscribeMessage('PLACE_TALISMAN')
+  async handlePlaceTalisman(
+    @ConnectedSocket() client: Socket,
+    @MessageBody()
+    payload: {
+      gameSessionId?: string;
+      sessionId?: string;
+      playerId?: string;
+      username?: string;
+      tilePosition: number;
+    },
+  ) {
+    const bound = this.socketPlayers.get(client.id);
+    const sessionId =
+      bound?.gameSessionId ??
+      payload?.sessionId ??
+      payload?.gameSessionId ??
+      '';
+    const playerId = bound?.playerId ?? payload?.playerId ?? '';
+
+    if (!sessionId || !playerId) {
+      return { ok: false, error: 'Chưa xác thực người chơi trong phòng.' };
+    }
+
+    let username = bound?.username ?? payload?.username ?? 'Người chơi';
+    let currentTurnId = this.interactionService.getCurrentTurnId(sessionId);
+
+    if (!bound || !currentTurnId) {
+      try {
+        const sessionState =
+          await this.roomService.getPlayersInSession(sessionId);
+        if (sessionState.currentTurnId) {
+          currentTurnId = sessionState.currentTurnId;
+          this.interactionService.ensureCurrentTurn(sessionId, currentTurnId);
+        }
+        if (!bound) {
+          const matchedPlayer = sessionState.players.find(
+            (p) => p.id === playerId,
+          );
+          if (!matchedPlayer) {
+            return { ok: false, error: 'Người chơi không thuộc phòng này.' };
+          }
+          username = matchedPlayer.user?.username ?? username;
+        }
+      } catch {
+        if (!bound) {
+          return { ok: false, error: 'Không thể xác thực thông tin phòng.' };
+        }
+      }
+    }
+
+    const result = this.interactionService.placeTalisman({
+      sessionId,
+      playerId,
+      username,
+      tilePosition: payload?.tilePosition,
+      currentTurnId,
+    });
+
+    if (!result.ok) {
+      return { ok: false, error: result.error };
+    }
+
+    this.server.volatile.to(sessionId).emit('TALISMAN_PLACED', {
+      id: result.talisman.id,
+      playerId: result.talisman.playerId,
+      username: result.talisman.username,
+      tilePosition: result.talisman.tilePosition,
+      angle: result.talisman.angle,
+      expiresAt: result.talisman.expiresAt,
+    });
+
+    return { ok: true, talisman: result.talisman };
+  }
+
+  @SubscribeMessage('THROW_ITEM')
+  async handleThrowItem(
+    @ConnectedSocket() client: Socket,
+    @MessageBody()
+    payload: {
+      gameSessionId?: string;
+      sessionId?: string;
+      playerId?: string;
+      fromUsername?: string;
+      targetPlayerId: string;
+      item: string;
+    },
+  ) {
+    const bound = this.socketPlayers.get(client.id);
+    const sessionId =
+      bound?.gameSessionId ??
+      payload?.sessionId ??
+      payload?.gameSessionId ??
+      '';
+    const fromPlayerId = bound?.playerId ?? payload?.playerId ?? '';
+    const targetPlayerId = payload?.targetPlayerId ?? '';
+
+    if (!sessionId || !fromPlayerId || !targetPlayerId) {
+      return { ok: false, error: 'Thiếu thông tin người ném hoặc mục tiêu.' };
+    }
+
+    const participants = await this.resolveRoomParticipantsMap(sessionId, [
+      fromPlayerId,
+      targetPlayerId,
+    ]);
+    const fromUsername =
+      bound?.username ??
+      participants.get(fromPlayerId) ??
+      payload?.fromUsername ??
+      'Người chơi';
+    const targetUsername = participants.get(targetPlayerId) ?? 'Đối thủ';
+
+    const result = this.interactionService.throwItem({
+      sessionId,
+      fromPlayerId,
+      fromUsername,
+      targetPlayerId,
+      targetUsername,
+      item: payload?.item,
+      roomPlayerIds:
+        participants.size > 0 ? new Set(participants.keys()) : undefined,
+    });
+
+    if (!result.ok) {
+      return { ok: false, error: result.error };
+    }
+
+    this.server.volatile.to(sessionId).emit('ITEM_THROWN', {
+      id: result.event.id,
+      fromPlayerId: result.event.fromPlayerId,
+      fromUsername: result.event.fromUsername,
+      targetPlayerId: result.event.targetPlayerId,
+      targetUsername: result.event.targetUsername,
+      item: result.event.item,
+      createdAt: result.event.createdAt,
+    });
+
+    return { ok: true, id: result.event.id };
   }
 }

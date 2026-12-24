@@ -211,6 +211,7 @@ describe('RoomService', () => {
         id: 'player-1',
         gameSessionId: 'session-1',
         role: 'PLAYER',
+        turnOrder: 1,
         properties: [],
       });
       prisma.player.count.mockResolvedValue(0); // chưa ai đổ xúc xắc
@@ -312,6 +313,70 @@ describe('RoomService', () => {
       });
 
       nowSpy.mockRestore();
+    });
+  });
+
+  describe('declareBankruptcy — chuyển lượt đúng người kế tiếp thay vì quay về người đầu tiên', () => {
+    it('khi player 2 (turnOrder 2) phá sản, lượt phải chuyển sang player 3 (turnOrder 3), không quay về player 1', async () => {
+      prisma.player.update.mockResolvedValue({
+        id: 'player-2',
+        turnOrder: 2,
+        isBankrupt: true,
+      });
+      prisma.property.deleteMany.mockResolvedValue({ count: 1 });
+      prisma.player.count.mockResolvedValue(2); // còn player 1 và player 3
+      prisma.boardState.findUnique.mockResolvedValue({
+        gameSessionId: 'session-1',
+        currentTurnId: 'player-2',
+      });
+      prisma.player.findMany.mockResolvedValue([
+        { id: 'player-1', connectionStatus: 'ONLINE', turnOrder: 1 },
+        { id: 'player-3', connectionStatus: 'ONLINE', turnOrder: 3 },
+      ]);
+      prisma.boardState.update.mockResolvedValue({});
+
+      const result = await service.declareBankruptcy('session-1', 'player-2');
+
+      expect(result).toEqual({
+        gameOver: false,
+        bankruptPlayerId: 'player-2',
+        nextTurnId: 'player-3',
+      });
+      expect(prisma.boardState.update).toHaveBeenCalledWith({
+        where: { gameSessionId: 'session-1' },
+        data: {
+          currentTurnId: 'player-3',
+          state: 'WAITING_ROLL',
+          pendingActionData: null,
+        },
+      });
+    });
+
+    it('khi player cuối (turnOrder 3) phá sản, lượt mới vòng lại player 1 (turnOrder 1)', async () => {
+      prisma.player.update.mockResolvedValue({
+        id: 'player-3',
+        turnOrder: 3,
+        isBankrupt: true,
+      });
+      prisma.property.deleteMany.mockResolvedValue({ count: 0 });
+      prisma.player.count.mockResolvedValue(2);
+      prisma.boardState.findUnique.mockResolvedValue({
+        gameSessionId: 'session-1',
+        currentTurnId: 'player-3',
+      });
+      prisma.player.findMany.mockResolvedValue([
+        { id: 'player-1', connectionStatus: 'ONLINE', turnOrder: 1 },
+        { id: 'player-2', connectionStatus: 'ONLINE', turnOrder: 2 },
+      ]);
+      prisma.boardState.update.mockResolvedValue({});
+
+      const result = await service.declareBankruptcy('session-1', 'player-3');
+
+      expect(result).toEqual({
+        gameOver: false,
+        bankruptPlayerId: 'player-3',
+        nextTurnId: 'player-1',
+      });
     });
   });
 });

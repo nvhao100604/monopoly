@@ -22,7 +22,7 @@ export class AuthController {
    * Body: { email: string }
    * Gửi OTP về email người dùng
    */
-  @Throttle({ default: { limit: 3, ttl: 300000 } })
+  @Throttle({ default: { limit: 5, ttl: 60000 } })
   @Post('send-otp')
   async sendOtp(@Body() body: { email: string }) {
     if (!body.email || !body.email.includes('@')) {

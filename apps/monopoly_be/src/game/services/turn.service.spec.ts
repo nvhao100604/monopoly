@@ -304,6 +304,47 @@ describe('TurnService', () => {
     });
   });
 
+  describe('rollAndMove — đổ đúp khi đang ở tù chỉ để ra tù', () => {
+    it('thoát tù (jailTurns=0), đứng nguyên tại ô 10, giữ lượt để lắc thêm lần nữa di chuyển', async () => {
+      engine.rollDice.mockReturnValue({
+        dice1: 3,
+        dice2: 3,
+        total: 6,
+        isDouble: true,
+      });
+      tx.player.findUnique.mockResolvedValue({
+        id: playerId,
+        gameSessionId,
+        position: 10,
+        balance: 1000,
+        jailTurns: 1,
+        doublesCount: 0,
+        rollCount: 2,
+      });
+      tx.boardState.findUnique.mockResolvedValue({
+        gameSessionId,
+        currentTurnId: playerId,
+        state: 'WAITING_ROLL',
+      });
+
+      const result = await service.rollAndMove(gameSessionId, playerId);
+
+      expect(result.rolledDoubleToGetOutOfJail).toBe(true);
+      expect(result.forceStayInJail).toBe(false);
+      expect(result.player.jailTurns).toBe(0);
+      expect(result.player.position).toBe(10);
+      expect(result.nextTurnId).toBe(playerId);
+      expect(tx.boardState.update).toHaveBeenCalledWith({
+        where: { gameSessionId },
+        data: {
+          currentTurnId: playerId,
+          state: 'WAITING_ROLL',
+          pendingActionData: null,
+        },
+      });
+    });
+  });
+
   describe('rollAndMove — đáp vào ô 10 (JAIL / Thăm Tù)', () => {
     it('chỉ là Thăm Tù (jailTurns giữ nguyên 0, isGoToJail=false) và chuyển lượt bình thường', async () => {
       engine.rollDice.mockReturnValue({

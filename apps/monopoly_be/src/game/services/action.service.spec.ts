@@ -10,7 +10,12 @@ type TxMock = {
     findMany: jest.Mock;
     update: jest.Mock;
   };
-  property: { findUnique: jest.Mock; count: jest.Mock; create: jest.Mock };
+  property: {
+    findUnique: jest.Mock;
+    findMany: jest.Mock;
+    count: jest.Mock;
+    create: jest.Mock;
+  };
   transaction: { create: jest.Mock };
   boardState: { findUnique: jest.Mock; update: jest.Mock };
 };
@@ -30,6 +35,7 @@ describe('ActionService', () => {
       },
       property: {
         findUnique: jest.fn(),
+        findMany: jest.fn(),
         count: jest.fn(),
         create: jest.fn(),
       },
@@ -230,6 +236,53 @@ describe('ActionService', () => {
           toPlayerId: playerId,
           amount: 200,
           reason: 'PASS_GO',
+        },
+      ]);
+    });
+
+    it('thẻ REPAIR_PROPERTY: trừ đúng chi phí theo tổng số nhà và khách sạn', async () => {
+      tx.player.findUnique.mockResolvedValue({
+        id: playerId,
+        balance: 1000,
+        position: 7,
+        jailTurns: 0,
+        getOutOfJailFreeCards: 0,
+      });
+      tx.property.findMany.mockResolvedValue([
+        { houses: 2, hotels: 0 },
+        { houses: 1, hotels: 1 },
+      ]);
+      tx.player.update.mockResolvedValue({
+        id: playerId,
+        balance: 825,
+        getOutOfJailFreeCards: 0,
+      });
+      tx.boardState.findUnique.mockResolvedValue({ pendingActionData: null });
+      tx.boardState.update.mockResolvedValue({});
+
+      const card: GameCard = {
+        id: 'CH_ALL_IN_REPAIR',
+        type: CardType.CHANCE,
+        text: 'Đóng $25 mỗi nhà và $100 mỗi khách sạn.',
+        action: CardAction.REPAIR_PROPERTY,
+        houseCost: 25,
+        hotelCost: 100,
+      };
+
+      const result = await service.applyCardEffectAction(
+        gameSessionId,
+        playerId,
+        card,
+      );
+
+      // 3 nhà * 25 + 1 khách sạn * 100 = 175
+      expect(result.balance).toBe(825);
+      expect(ledger.flush).toHaveBeenCalledWith([
+        {
+          gameSessionId,
+          fromPlayerId: playerId,
+          amount: 175,
+          reason: 'CARD_EFFECT_REPAIR',
         },
       ]);
     });

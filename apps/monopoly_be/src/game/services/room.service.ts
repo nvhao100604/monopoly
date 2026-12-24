@@ -281,12 +281,36 @@ export class RoomService {
     return ranking;
   }
 
+  /**
+   * Chọn người chơi kế tiếp theo vòng turnOrder sau currentTurnOrder
+   * (ưu tiên người đang ONLINE theo thứ tự xoay vòng, fallback về người đầu tiên còn lại).
+   */
+  private pickNextPlayerAfterOrder(
+    remainingPlayers: Array<{
+      id: string;
+      turnOrder: number;
+      connectionStatus: string;
+    }>,
+    currentTurnOrder: number,
+  ): string | null {
+    if (remainingPlayers.length === 0) return null;
+    const ordered =
+      typeof currentTurnOrder === 'number'
+        ? [
+            ...remainingPlayers.filter((p) => p.turnOrder > currentTurnOrder),
+            ...remainingPlayers.filter((p) => p.turnOrder <= currentTurnOrder),
+          ]
+        : remainingPlayers;
+    const nextOnline = ordered.find((p) => p.connectionStatus === 'ONLINE');
+    return nextOnline?.id ?? ordered[0]?.id ?? null;
+  }
+
   async declareBankruptcy(
     gameSessionId: string,
     playerId: string,
   ): Promise<BankruptcyResult> {
     return this.prisma.$transaction(async (tx: PrismaTx) => {
-      await tx.player.update({
+      const bankruptPlayer = await tx.player.update({
         where: { id: playerId },
         data: { isBankrupt: true },
       });
@@ -352,10 +376,10 @@ export class RoomService {
           where: { gameSessionId, isBankrupt: false, role: 'PLAYER' },
           orderBy: { turnOrder: 'asc' },
         });
-        const nextOnline = remainingPlayers.find(
-          (p) => p.connectionStatus === 'ONLINE',
+        nextTurnId = this.pickNextPlayerAfterOrder(
+          remainingPlayers,
+          bankruptPlayer.turnOrder,
         );
-        nextTurnId = nextOnline?.id ?? remainingPlayers[0]?.id ?? null;
         await tx.boardState.update({
           where: { gameSessionId },
           data: {
@@ -412,10 +436,10 @@ export class RoomService {
           where: { gameSessionId, isBankrupt: false, role: 'PLAYER' },
           orderBy: { turnOrder: 'asc' },
         });
-        const nextOnline = remainingPlayers.find(
-          (p) => p.connectionStatus === 'ONLINE',
+        nextTurnId = this.pickNextPlayerAfterOrder(
+          remainingPlayers,
+          player.turnOrder,
         );
-        nextTurnId = nextOnline?.id ?? remainingPlayers[0]?.id ?? null;
         await tx.boardState.update({
           where: { gameSessionId },
           data: {
@@ -615,15 +639,33 @@ export class RoomService {
   /**
    * Đánh dấu 1 player ONLINE và gắn socketId hiện tại — gọi khi client emit JOIN_ROOM.
    */
-  async markPlayerOnline(playerId: string, socketId: string): Promise<void> {
-    await this.prisma.player.update({
+  async markPlayerOnline(
+    playerId: string,
+    socketId: string,
+  ): Promise<{
+    playerId: string;
+    gameSessionId: string;
+    username: string;
+    role: string;
+  } | null> {
+    const updated = await this.prisma.player.update({
       where: { id: playerId },
       data: {
         socketId,
         connectionStatus: 'ONLINE',
         lastSeen: new Date(),
       },
+      include: {
+        user: { select: { username: true } },
+      },
     });
+    if (!updated) return null;
+    return {
+      playerId: updated.id,
+      gameSessionId: updated.gameSessionId,
+      username: updated.user?.username ?? 'Người chơi',
+      role: updated.role,
+    };
   }
 
   /**

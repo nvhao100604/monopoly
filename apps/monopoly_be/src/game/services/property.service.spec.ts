@@ -312,9 +312,38 @@ describe('PropertyService', () => {
 
       expect(tx.property.update).toHaveBeenCalledWith({
         where: { id: 'prop-1' },
-        data: { isMortgaged: true, mortgagedAtRoll: 5 },
+        data: { isMortgaged: true, mortgagedAtRoll: 5, houses: 0, hotels: 0 },
       });
       expect(result.property.mortgagedAtRoll).toBe(5);
+    });
+
+    it('cho phép thế chấp đất đang có nhà/khách sạn và dỡ bỏ toàn bộ (houses=0, hotels=0)', async () => {
+      tx.property.findUnique.mockResolvedValue({
+        id: 'prop-1',
+        ownerId: playerId,
+        houses: 3,
+        hotels: 1,
+        isMortgaged: false,
+      });
+      tx.player.findUnique.mockResolvedValue({
+        id: playerId,
+        balance: 1000,
+        rollCount: 4,
+      });
+
+      const result = await service.mortgageProperty(
+        gameSessionId,
+        playerId,
+        position,
+      );
+
+      expect(tx.property.update).toHaveBeenCalledWith({
+        where: { id: 'prop-1' },
+        data: { isMortgaged: true, mortgagedAtRoll: 4, houses: 0, hotels: 0 },
+      });
+      expect(result.property.houses).toBe(0);
+      expect(result.property.hotels).toBe(0);
+      expect(result.property.isMortgaged).toBe(true);
     });
   });
 
@@ -462,6 +491,27 @@ describe('PropertyService', () => {
           reason: 'PAY_RENT',
         },
       ]);
+    });
+
+    it('ưu tiên hệ số x10 từ pendingActionData khi đi tới Công ty bằng thẻ Cơ Hội dù chủ chỉ sở hữu 1 Công ty', async () => {
+      tx.boardState.findUnique.mockResolvedValue({
+        state: 'WAITING_UTILITY_ROLL',
+        pendingActionData: JSON.stringify({
+          type: 'UTILITY_ROLL',
+          multiplier: 10,
+          position,
+          ownerId,
+        }),
+      });
+
+      const result = await service.resolveUtilityRent(
+        gameSessionId,
+        playerId,
+        position,
+      );
+
+      expect(result.multiplier).toBe(10);
+      expect(result.rentAmount).toBe(80);
     });
   });
 });

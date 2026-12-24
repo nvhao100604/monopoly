@@ -234,6 +234,31 @@ export class ActionService {
         });
         break;
       }
+      case CardAction.REPAIR_PROPERTY: {
+        const houseCost = card.houseCost ?? 25;
+        const hotelCost = card.hotelCost ?? 100;
+        const ownedProps = await tx.property.findMany({
+          where: { gameSessionId, ownerId: playerId },
+          select: { houses: true, hotels: true },
+        });
+        let totalHouses = 0;
+        let totalHotels = 0;
+        for (const prop of ownedProps) {
+          totalHouses += prop.houses ?? 0;
+          totalHotels += prop.hotels ?? 0;
+        }
+        const totalRepair = totalHouses * houseCost + totalHotels * hotelCost;
+        if (totalRepair > 0) {
+          newBalance -= totalRepair;
+          auditEntries.push({
+            gameSessionId,
+            fromPlayerId: playerId,
+            amount: totalRepair,
+            reason: 'CARD_EFFECT_REPAIR',
+          });
+        }
+        break;
+      }
     }
 
     return { newBalance, newPosition, jailTurns, passedGo, updatedBalances };

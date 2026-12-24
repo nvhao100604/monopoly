@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { GameEngineService } from '../engine/game-engine.service';
 import { TransactionLedgerService } from './transaction-ledger.service';
+import { rollWeightedDice, type TalismanStamp } from './interaction.service';
 import {
   BOARD_CELLS,
   CellType,
@@ -20,7 +21,11 @@ export class TurnService {
     private readonly ledger: TransactionLedgerService,
   ) {}
 
-  async rollAndMove(gameSessionId: string, playerId: string) {
+  async rollAndMove(
+    gameSessionId: string,
+    playerId: string,
+    activeTalismans: readonly TalismanStamp[] = [],
+  ) {
     const auditEntries: Prisma.TransactionCreateManyInput[] = [];
 
     const result = await this.prisma.$transaction(async (tx) => {
@@ -41,7 +46,12 @@ export class TurnService {
         throw new Error('Còn hành động đang chờ xử lý, chưa thể tung xúc xắc');
       }
 
-      const dice = this.engine.rollDice();
+      const dice =
+        activeTalismans.length > 0 && player.jailTurns === 0
+          ? rollWeightedDice(player.position, activeTalismans, playerId, {
+              inJail: false,
+            })
+          : this.engine.rollDice();
       let currentJailTurns = player.jailTurns;
       let forceStayInJail = false;
       let newBalance = player.balance;
@@ -93,7 +103,7 @@ export class TurnService {
         wentToJailByDoubles = true;
         passedGo = false;
         landedCell = BOARD_CELLS[10];
-      } else if (!forceStayInJail) {
+      } else if (!forceStayInJail && !rolledDoubleToGetOutOfJail) {
         const moveResult = this.engine.calculateNewPosition(
           player.position,
           dice.total,
@@ -130,7 +140,7 @@ export class TurnService {
       let jailTurnsUpdate = currentJailTurns;
       let utilityMultiplier: number | null = null;
 
-      if (!forceStayInJail) {
+      if (!forceStayInJail && !rolledDoubleToGetOutOfJail) {
         if (landedCell.type === CellType.GO_TO_JAIL) {
           newPosition = 10;
           jailTurnsUpdate = 1;
@@ -225,7 +235,7 @@ export class TurnService {
       let state = 'WAITING_ROLL';
       let pendingActionData: string | null = null;
 
-      if (!dice.isDouble || jailTurnsUpdate > 0 || rolledDoubleToGetOutOfJail) {
+      if (!dice.isDouble || jailTurnsUpdate > 0) {
         const allPlayers = await tx.player.findMany({
           where: { gameSessionId, isBankrupt: false, role: 'PLAYER' },
           orderBy: { turnOrder: 'asc' },
@@ -309,8 +319,24 @@ export class TurnService {
         });
       }
 
+      const triggeredTalismans =
+        !forceStayInJail &&
+        !rolledDoubleToGetOutOfJail &&
+        !wentToJailByDoubles &&
+        activeTalismans.length > 0
+          ? activeTalismans.filter(
+              (t) =>
+                t.playerId !== playerId && t.tilePosition === naturalPosition,
+            )
+          : [];
+
       return {
-        dice,
+        dice: {
+          dice1: dice.dice1,
+          dice2: dice.dice2,
+          isDouble: dice.isDouble,
+          total: dice.total,
+        },
         passedGo,
         landedCell,
         player: updatedPlayer,
@@ -324,11 +350,14 @@ export class TurnService {
         communityChestCard,
         forceStayInJail,
         wentToJailByDoubles,
+        rolledDoubleToGetOutOfJail,
         isGoToJail:
           wentToJailByDoubles ||
           (!forceStayInJail && landedCell.type === CellType.GO_TO_JAIL),
         utilityMultiplier,
         needsUtilityRoll: utilityMultiplier !== null,
+        cursedHit: triggeredTalismans.length > 0,
+        triggeredTalismans,
       };
     });
 

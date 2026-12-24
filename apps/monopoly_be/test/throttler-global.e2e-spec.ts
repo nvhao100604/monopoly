@@ -20,8 +20,8 @@ describe('Global rate limit (e2e)', () => {
     await app.close();
   });
 
-  it('GET / — chặn request thứ 21 trong cùng 1 phút', async () => {
-    for (let i = 0; i < 20; i++) {
+  it('GET / — chặn request thứ 61 trong cùng 1 phút của cùng 1 IP', async () => {
+    for (let i = 0; i < 60; i++) {
       await request(app.getHttpServer()).get('/').expect(200);
     }
 

@@ -306,6 +306,32 @@ export class PropertyService {
 
       const utilityDice = this.engine.rollDice();
 
+      // Ưu tiên hệ số multiplier đã được server lưu trong boardState.pendingActionData
+      // (ví dụ thẻ Cơ Hội ADVANCE_TO_NEAREST_UTILITY ghi đè hệ số x10 dù chủ chỉ có 1 Công ty)
+      let pendingMultiplier: number | null = null;
+      const boardState = await tx.boardState.findUnique({
+        where: { gameSessionId },
+      });
+      if (boardState?.pendingActionData) {
+        try {
+          const pending = JSON.parse(boardState.pendingActionData) as {
+            type?: unknown;
+            position?: unknown;
+            multiplier?: unknown;
+          };
+          if (
+            pending.type === 'UTILITY_ROLL' &&
+            pending.position === position &&
+            typeof pending.multiplier === 'number' &&
+            pending.multiplier > 0
+          ) {
+            pendingMultiplier = pending.multiplier;
+          }
+        } catch {
+          // ignore malformed pendingActionData and fallback to ownedUtilities count
+        }
+      }
+
       const ownedUtilities = await tx.property.count({
         where: {
           gameSessionId,
@@ -313,8 +339,9 @@ export class PropertyService {
           position: { in: [12, 28] },
         },
       });
-      const multiplier =
+      const defaultMultiplier =
         ownedUtilities === 2 ? UTILITY_MULTIPLIER_2 : UTILITY_MULTIPLIER_1;
+      const multiplier = pendingMultiplier ?? defaultMultiplier;
       const rentAmount = utilityDice.total * multiplier;
 
       const updatedPlayer = await tx.player.update({
@@ -371,8 +398,6 @@ export class PropertyService {
       });
       if (!prop || prop.ownerId !== playerId)
         throw new Error('Không sở hữu khu đất này');
-      if (prop.houses > 0 || prop.hotels > 0)
-        throw new Error('Phải bán hết nhà/khách sạn trước khi thế chấp');
       if (prop.isMortgaged) throw new Error('Khu đất đã bị thế chấp');
 
       const cell = BOARD_CELLS[position];
@@ -387,12 +412,18 @@ export class PropertyService {
 
       await tx.property.update({
         where: { id: prop.id },
-        data: { isMortgaged: true, mortgagedAtRoll },
+        data: { isMortgaged: true, mortgagedAtRoll, houses: 0, hotels: 0 },
       });
 
       return {
         player: updatedPlayer,
-        property: { ...prop, isMortgaged: true, mortgagedAtRoll },
+        property: {
+          ...prop,
+          isMortgaged: true,
+          mortgagedAtRoll,
+          houses: 0,
+          hotels: 0,
+        },
         mortgageValue,
       };
     });

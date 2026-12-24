@@ -14,6 +14,7 @@ export interface RankingEntry {
 }
 
 export const OFFLINE_TURN_SKIP_MS = 60_000;
+export const OFFLINE_AUTO_KICK_MS = 10 * 60 * 1000;
 
 export type BankruptcyResult =
   | { gameOver: true; ranking: RankingEntry[]; nextTurnId?: null }
@@ -783,6 +784,56 @@ export class RoomService {
       playerId: existing.id,
       lastSeen: now,
     };
+  }
+
+  /**
+   * Tự động kick các player OFFLINE quá ngưỡng (mặc định 10 phút) khỏi các phòng chưa kết thúc
+   * để tránh làm kẹt lượt hoặc kẹt điều kiện vote hủy ván.
+   */
+  async kickStaleOfflinePlayers(
+    staleAfterMs: number = OFFLINE_AUTO_KICK_MS,
+  ): Promise<
+    Array<{ sessionId: string; playerId: string; result: BankruptcyResult }>
+  > {
+    const threshold = new Date(Date.now() - staleAfterMs);
+
+    const stalePlayers = await this.prisma.player.findMany({
+      where: {
+        connectionStatus: 'OFFLINE',
+        isBankrupt: false,
+        lastSeen: { lt: threshold },
+        gameSession: {
+          status: { not: 'FINISHED' },
+          boardState: {
+            is: {
+              state: { not: 'GAME_OVER' },
+            },
+          },
+        },
+      },
+      select: { id: true, gameSessionId: true },
+    });
+
+    const kicked: Array<{
+      sessionId: string;
+      playerId: string;
+      result: BankruptcyResult;
+    }> = [];
+
+    for (const p of stalePlayers) {
+      try {
+        const result = await this.leaveRoom(p.gameSessionId, p.id);
+        kicked.push({
+          sessionId: p.gameSessionId,
+          playerId: p.id,
+          result,
+        });
+      } catch {
+        // Phòng có thể vừa kết thúc hoặc bị xóa giữa chừng
+      }
+    }
+
+    return kicked;
   }
 
   /**

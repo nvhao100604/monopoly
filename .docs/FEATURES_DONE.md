@@ -172,6 +172,8 @@
 - [x] **Cân bằng Đấu giá: bỏ qua người chơi đang ở tù & tăng giá khởi điểm `+50%` (`apps/monopoly_be` + `apps/monopoly_fe`)**:
   - **Backend**: `action.service.ts` (`startAuction`, + unit test `action.service.spec.ts`) lọc bỏ người chơi đang ở tù (`jailTurns > 0`) khỏi `activeBidders` (nếu không còn ai hợp lệ thì bỏ qua đấu giá và chuyển lượt ngay) và đặt giá khởi điểm `minBid = Math.ceil((basePrice * 3) / 2)` (`+50%` so với giá gốc).
   - **Frontend**: `AuctionModal.tsx` hiển thị nhãn `Giá khởi điểm (+50%)` và thông báo rõ trạng thái chờ khi người chơi đang ở trong tù.
+- [x] **Tự động kick người chơi OFFLINE trên 10 phút khỏi phòng (`apps/monopoly_be`)**:
+  - `room.service.ts` (`OFFLINE_AUTO_KICK_MS = 10 * 60 * 1000`, `kickStaleOfflinePlayers`) + `room-cleanup.scheduler.ts` (`@Cron(EVERY_MINUTE)` gọi `kickStaleOfflinePlayers` và `gameGateway.broadcastPlayerLeft` phát realtime `PLAYER_LEFT`/`TURN_ENDED`/`GAME_OVER` tới phòng), kèm unit tests trong `room.service.spec.ts` & `room-cleanup.scheduler.spec.ts`.
 
 ## Sprint 5: Production Deployment & Polish
 - [x] Giai đoạn 1: Deploy Backend (Railway/Render) & cấu hình CORS.

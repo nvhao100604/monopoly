@@ -422,5 +422,37 @@ describe('RoomService', () => {
       expect(left[0].sessionId).toBe('room-A');
       expect(left[1].sessionId).toBe('room-B');
     });
+
+    it('kickStaleOfflinePlayers tìm các player OFFLINE > 10 phút và gọi leaveRoom cho từng người', async () => {
+      const nowSpy = jest.spyOn(Date, 'now').mockReturnValue(2_000_000_000);
+      prisma.player.findMany.mockResolvedValue([
+        { id: 'stale-p1', gameSessionId: 'room-1' },
+      ]);
+      const leaveSpy = jest.spyOn(service, 'leaveRoom').mockResolvedValue({
+        gameOver: false,
+        removed: true,
+        nextTurnId: 'p2',
+      });
+
+      const kicked = await service.kickStaleOfflinePlayers();
+
+      expect(kicked).toHaveLength(1);
+      expect(kicked[0]).toEqual({
+        sessionId: 'room-1',
+        playerId: 'stale-p1',
+        result: { gameOver: false, removed: true, nextTurnId: 'p2' },
+      });
+      expect(leaveSpy).toHaveBeenCalledWith('room-1', 'stale-p1');
+
+      const [findArgs] = prisma.player.findMany.mock.calls[0] as [
+        { where: { lastSeen: { lt: Date }; connectionStatus: string } },
+      ];
+      expect(findArgs.where.connectionStatus).toBe('OFFLINE');
+      expect(findArgs.where.lastSeen.lt.getTime()).toBe(
+        2_000_000_000 - 10 * 60 * 1000,
+      );
+
+      nowSpy.mockRestore();
+    });
   });
 });

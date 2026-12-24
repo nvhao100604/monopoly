@@ -608,6 +608,7 @@ export class ActionService {
           role: 'PLAYER',
           isBankrupt: false,
           jailTurns: 0,
+          connectionStatus: 'ONLINE',
         },
         orderBy: { turnOrder: 'asc' },
       });
@@ -618,9 +619,14 @@ export class ActionService {
       const excludedPlayerId =
         declinedPlayerId ?? boardState?.currentTurnId ?? allPlayers[0]?.id;
 
-      // Loại người chơi vừa từ chối mua và người chơi đang ở tù (jailTurns > 0)
+      // Loại người chơi vừa từ chối mua, người đang ở tù (jailTurns > 0) và người đang OFFLINE
       const activeBidders = allPlayers
-        .filter((p) => (p.jailTurns ?? 0) === 0 && p.id !== excludedPlayerId)
+        .filter(
+          (p) =>
+            (p.jailTurns ?? 0) === 0 &&
+            (p.connectionStatus ?? 'ONLINE') === 'ONLINE' &&
+            p.id !== excludedPlayerId,
+        )
         .map((p) => p.id);
 
       if (activeBidders.length === 0) {
@@ -669,6 +675,66 @@ export class ActionService {
         activeBidders,
         currentBidderIndex,
         nextTurnId,
+      };
+    });
+  }
+
+  /**
+   * Hủy phiên đấu giá đang diễn ra nếu một người đang tham gia đấu giá bị OFFLINE,
+   * khôi phục boardState về WAITING_ROLL với nextTurnId để tránh kẹt cả bàn.
+   */
+  async cancelAuctionIfParticipantOffline(
+    gameSessionId: string,
+    offlinePlayerId: string,
+  ): Promise<
+    | { auctionCancelled: false }
+    | {
+        auctionCancelled: true;
+        position: number;
+        nextTurnId: string;
+        offlinePlayerId: string;
+      }
+  > {
+    return this.prisma.$transaction(async (tx: PrismaTx) => {
+      const boardState = await tx.boardState.findUnique({
+        where: { gameSessionId },
+      });
+      if (
+        !boardState ||
+        boardState.state !== 'WAITING_AUCTION' ||
+        !boardState.pendingActionData
+      ) {
+        return { auctionCancelled: false as const };
+      }
+
+      let auctionData: AuctionData;
+      try {
+        auctionData = JSON.parse(boardState.pendingActionData) as AuctionData;
+      } catch {
+        return { auctionCancelled: false as const };
+      }
+
+      if (
+        !Array.isArray(auctionData.activeBidders) ||
+        !auctionData.activeBidders.includes(offlinePlayerId)
+      ) {
+        return { auctionCancelled: false as const };
+      }
+
+      await tx.boardState.update({
+        where: { gameSessionId },
+        data: {
+          state: 'WAITING_ROLL',
+          currentTurnId: auctionData.nextTurnId,
+          pendingActionData: null,
+        },
+      });
+
+      return {
+        auctionCancelled: true as const,
+        position: auctionData.position,
+        nextTurnId: auctionData.nextTurnId,
+        offlinePlayerId,
       };
     });
   }

@@ -15,6 +15,8 @@ Game cờ tỷ phú (Monopoly) multiplayer real-time chơi qua trình duyệt, d
 
 ## Current Phase & Milestone
 
+- **2026-12-24 (tiếp)**: **Hủy đấu giá khi người chơi OFFLINE (`apps/monopoly_be` + `apps/monopoly_fe`)** — `ActionService.startAuction` lọc bỏ người chơi `connectionStatus === 'OFFLINE'`; thêm `ActionService.cancelAuctionIfParticipantOffline` gọi từ `GameGateway.handleDisconnect` để hủy ngay phiên đấu giá đang diễn ra (phát `AUCTION_ENDED` kèm `cancelledByOfflinePlayerId` + `TURN_ENDED`) nếu một `activeBidder` mất kết nối; `PhaserGame.tsx` đóng modal và hiện thông báo hủy đấu giá do mất kết nối, kèm unit tests trong `action.service.spec.ts`.
+
 - **2026-12-24 (tiếp)**: **Tự động kick người chơi OFFLINE > 10 phút khỏi phòng (`apps/monopoly_be`)** — `RoomService.kickStaleOfflinePlayers(OFFLINE_AUTO_KICK_MS = 10 * 60 * 1000)` (`room.service.ts` + `room.service.spec.ts`) quét các player `OFFLINE`, chưa phá sản, `lastSeen` cũ hơn 10 phút trong các phòng chưa kết thúc và gọi `leaveRoom`; `RoomCleanupScheduler.kickOfflinePlayers()` (`room-cleanup.scheduler.ts` + `room-cleanup.scheduler.spec.ts`) chạy `@Cron(EVERY_MINUTE)` và gọi `GameGateway.broadcastPlayerLeft(...)` phát realtime cho cả phòng.
 
 - **2026-12-24 (tiếp)**: **Cân bằng Đấu giá: bỏ qua người đang ở tù & tăng giá khởi điểm `+50%` (`apps/monopoly_be` + `apps/monopoly_fe`)** — Backend: `ActionService.startAuction` (`action.service.ts` + `action.service.spec.ts`) lọc bỏ người chơi có `jailTurns > 0` khỏi `activeBidders` (kết thúc đấu giá chuyển lượt ngay nếu không còn bidder hợp lệ) và nâng `minBid = Math.ceil((basePrice * 3) / 2)` (`+50%` so với giá gốc). Frontend: `AuctionModal.tsx` hiển thị `Giá khởi điểm (+50%)` và thông báo đang ở trong tù cho người chơi bị bỏ qua lượt đấu giá.

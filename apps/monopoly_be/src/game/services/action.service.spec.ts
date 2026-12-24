@@ -487,6 +487,104 @@ describe('ActionService', () => {
         reason: 'NO_BIDDERS',
       });
     });
+
+    it('bỏ qua người chơi đang OFFLINE khi mở đấu giá (nếu không còn ai ONLINE thì không mở)', async () => {
+      tx.property.findUnique.mockResolvedValue(null);
+      tx.player.findMany.mockResolvedValue([
+        {
+          id: 'player-1',
+          turnOrder: 1,
+          jailTurns: 0,
+          connectionStatus: 'ONLINE',
+        },
+        {
+          id: 'player-2',
+          turnOrder: 2,
+          jailTurns: 0,
+          connectionStatus: 'OFFLINE',
+        },
+      ]);
+      tx.boardState.findUnique.mockResolvedValue({ currentTurnId: 'player-1' });
+      tx.boardState.update.mockResolvedValue({});
+
+      const result = await service.startAuction(
+        gameSessionId,
+        3,
+        'player-2',
+        'player-1',
+      );
+
+      expect(result).toEqual({
+        auctionStarted: false,
+        nextTurnId: 'player-2',
+        reason: 'NO_BIDDERS',
+      });
+    });
+  });
+
+  describe('cancelAuctionIfParticipantOffline', () => {
+    const gameSessionId = 'session-1';
+
+    it('hủy phiên đấu giá đang diễn ra và chuyển lượt nếu 1 bidder bị OFFLINE', async () => {
+      tx.boardState.findUnique.mockResolvedValue({
+        state: 'WAITING_AUCTION',
+        pendingActionData: JSON.stringify({
+          type: 'AUCTION',
+          position: 5,
+          minBid: 300,
+          highestBid: 0,
+          highestBidderId: null,
+          activeBidders: ['player-2', 'player-3'],
+          currentBidderIndex: 0,
+          nextTurnId: 'player-2',
+        }),
+      });
+      tx.boardState.update.mockResolvedValue({});
+
+      const res = await service.cancelAuctionIfParticipantOffline(
+        gameSessionId,
+        'player-2',
+      );
+
+      expect(res).toEqual({
+        auctionCancelled: true,
+        position: 5,
+        nextTurnId: 'player-2',
+        offlinePlayerId: 'player-2',
+      });
+      expect(tx.boardState.update).toHaveBeenCalledWith({
+        where: { gameSessionId },
+        data: {
+          state: 'WAITING_ROLL',
+          currentTurnId: 'player-2',
+          pendingActionData: null,
+        },
+      });
+    });
+
+    it('không hủy nếu người OFFLINE không nằm trong danh sách activeBidders', async () => {
+      tx.boardState.findUnique.mockResolvedValue({
+        state: 'WAITING_AUCTION',
+        pendingActionData: JSON.stringify({
+          type: 'AUCTION',
+          position: 5,
+          minBid: 300,
+          highestBid: 0,
+          highestBidderId: null,
+          activeBidders: ['player-2', 'player-3'],
+          currentBidderIndex: 0,
+          nextTurnId: 'player-2',
+        }),
+      });
+
+      const res = await service.cancelAuctionIfParticipantOffline(
+        gameSessionId,
+        'player-1',
+      );
+
+      expect(res).toEqual({ auctionCancelled: false });
+      expect(tx.boardState.update).not.toHaveBeenCalled();
+    });
   });
 
   describe('placeBid', () => {

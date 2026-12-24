@@ -130,6 +130,29 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
         connectionStatus: 'OFFLINE',
         lastSeen: offlineInfo.lastSeen.toISOString(),
       });
+
+      try {
+        const cancelled =
+          await this.actionService.cancelAuctionIfParticipantOffline(
+            offlineInfo.gameSessionId,
+            offlineInfo.playerId,
+          );
+        if (cancelled.auctionCancelled) {
+          this.server.to(offlineInfo.gameSessionId).emit('AUCTION_ENDED', {
+            auctionEnded: true,
+            winnerId: null,
+            finalPrice: 0,
+            position: cancelled.position,
+            nextTurnId: cancelled.nextTurnId,
+            cancelledByOfflinePlayerId: cancelled.offlinePlayerId,
+          });
+          this.emitTurnEnded(offlineInfo.gameSessionId, {
+            nextTurnId: cancelled.nextTurnId,
+          });
+        }
+      } catch {
+        // Không để lỗi phụ cản trở xử lý disconnect
+      }
     }
   }
 

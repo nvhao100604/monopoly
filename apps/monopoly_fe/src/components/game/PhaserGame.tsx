@@ -1112,6 +1112,13 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
         if (data.winnerId === currentPlayerId) {
           setMyProperties(prev => [...prev, { position: data.position, houses: 0, hotels: 0, isMortgaged: false }]);
         }
+      } else if (data.cancelledByOfflinePlayerId) {
+        const offlineName =
+          playersRef.current.find((p) => p.id === data.cancelledByOfflinePlayerId)?.user?.username ||
+          'Một người chơi';
+        pushEventLog(`Phiên đấu giá đã bị hủy do ${offlineName} mất kết nối.`, 'warning');
+        setWaitingForAction(false);
+        return;
       } else {
         pushEventLog('Phiên đấu giá kết thúc, không ai mua.', 'info');
       }

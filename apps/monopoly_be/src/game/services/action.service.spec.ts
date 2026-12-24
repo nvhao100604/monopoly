@@ -436,7 +436,56 @@ describe('ActionService', () => {
       if (result.auctionStarted) {
         expect(result.activeBidders).toEqual(['player-2', 'player-3']);
         expect(result.currentBidderIndex).toBe(0);
+        // Ô số 3 giá gốc $60 -> khởi điểm đấu giá +50% = $90
+        expect(result.minBid).toBe(90);
       }
+    });
+
+    it('loại bỏ người chơi đang ở trong tù (jailTurns > 0) khỏi danh sách đấu giá', async () => {
+      tx.property.findUnique.mockResolvedValue(null);
+      tx.player.findMany.mockResolvedValue([
+        { id: 'player-1', turnOrder: 1, jailTurns: 0 },
+        { id: 'player-2', turnOrder: 2, jailTurns: 2 }, // đang ở tù -> bỏ qua
+        { id: 'player-3', turnOrder: 3, jailTurns: 0 },
+      ]);
+      tx.boardState.findUnique.mockResolvedValue({ currentTurnId: 'player-1' });
+      tx.boardState.update.mockResolvedValue({});
+
+      const result = await service.startAuction(
+        gameSessionId,
+        3,
+        'player-2',
+        'player-1',
+      );
+
+      expect(result.auctionStarted).toBe(true);
+      if (result.auctionStarted) {
+        expect(result.activeBidders).toEqual(['player-3']);
+        expect(result.minBid).toBe(90);
+      }
+    });
+
+    it('nếu tất cả đối thủ còn lại đều đang ở trong tù: không mở đấu giá và chuyển lượt ngay', async () => {
+      tx.property.findUnique.mockResolvedValue(null);
+      tx.player.findMany.mockResolvedValue([
+        { id: 'player-1', turnOrder: 1, jailTurns: 0 },
+        { id: 'player-2', turnOrder: 2, jailTurns: 1 },
+      ]);
+      tx.boardState.findUnique.mockResolvedValue({ currentTurnId: 'player-1' });
+      tx.boardState.update.mockResolvedValue({});
+
+      const result = await service.startAuction(
+        gameSessionId,
+        3,
+        'player-2',
+        'player-1',
+      );
+
+      expect(result).toEqual({
+        auctionStarted: false,
+        nextTurnId: 'player-2',
+        reason: 'NO_BIDDERS',
+      });
     });
   });
 

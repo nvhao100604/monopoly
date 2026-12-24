@@ -169,6 +169,9 @@
 - [x] **Fix bug mở tab mới bị văng về `/lobby` & ràng buộc 1 người chơi tối đa 1 phòng (`apps/monopoly_be` + `apps/monopoly_fe`)**:
   - **Backend**: `room.service.ts` (+ unit test `room.service.spec.ts`) thêm `getActiveRoom(userId)` và `leaveOtherActiveRooms(userId, targetSessionId)`; `game.controller.ts` thêm `GET /game/active-room` và gọi tự động rời các phòng cũ + `gameGateway.broadcastPlayerLeft(...)` ngay khi `POST /game/join` sang phòng khác.
   - **Frontend**: `api.service.ts` (`getActiveRoom`), `lobby/page.tsx` (tự động đưa về phòng đang hoạt động khi mở tab mới), `game/page.tsx` (đọc `localStorage` `monopoly_active_session` + fallback `getActiveRoom` + đồng bộ đa tab qua sự kiện `storage`), `PhaserGame.tsx` & `GameOverModal.tsx` (dọn `monopoly_active_session` khi rời phòng/xóa phòng/kết thúc ván và thoát ngay nếu nhận `PLAYER_LEFT` của chính mình từ tab/thiết bị khác).
+- [x] **Cân bằng Đấu giá: bỏ qua người chơi đang ở tù & tăng giá khởi điểm `+50%` (`apps/monopoly_be` + `apps/monopoly_fe`)**:
+  - **Backend**: `action.service.ts` (`startAuction`, + unit test `action.service.spec.ts`) lọc bỏ người chơi đang ở tù (`jailTurns > 0`) khỏi `activeBidders` (nếu không còn ai hợp lệ thì bỏ qua đấu giá và chuyển lượt ngay) và đặt giá khởi điểm `minBid = Math.ceil((basePrice * 3) / 2)` (`+50%` so với giá gốc).
+  - **Frontend**: `AuctionModal.tsx` hiển thị nhãn `Giá khởi điểm (+50%)` và thông báo rõ trạng thái chờ khi người chơi đang ở trong tù.
 
 ## Sprint 5: Production Deployment & Polish
 - [x] Giai đoạn 1: Deploy Backend (Railway/Render) & cấu hình CORS.

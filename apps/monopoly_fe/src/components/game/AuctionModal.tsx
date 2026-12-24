@@ -74,6 +74,7 @@ export const AuctionModal: React.FC<AuctionModalProps> = ({
 
   const currentPlayer = players.find((p) => p.id === currentPlayerId);
   const isSpectator = currentPlayer?.role === 'SPECTATOR';
+  const isInJail = !isParticipant && (currentPlayer?.jailTurns ?? 0) > 0;
   const isDecliner =
     !isParticipant &&
     (auctionData.declinerId === currentPlayerId ||
@@ -146,7 +147,7 @@ export const AuctionModal: React.FC<AuctionModalProps> = ({
             <div>
               <p className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500 flex items-center gap-1">
                 <Coins className="w-3.5 h-3.5 text-emerald-700" />
-                {auctionData.highestBidderId ? 'Giá cao nhất' : 'Giá khởi điểm'}
+                {auctionData.highestBidderId ? 'Giá cao nhất' : 'Giá khởi điểm (+50%)'}
               </p>
               <p className="text-2xl font-display font-black text-emerald-700 mt-0.5">
                 ${auctionData.highestBidderId ? auctionData.highestBid : auctionData.minBid}
@@ -258,9 +259,11 @@ export const AuctionModal: React.FC<AuctionModalProps> = ({
               <p className="text-xs font-medium text-slate-500">
                 {isDecliner
                   ? 'Bạn đã bỏ qua quyền mua ô đất này'
-                  : isSpectator
-                    ? 'Đang theo dõi phiên đấu giá'
-                    : 'Bạn đã rút lui khỏi phiên đấu giá'}
+                  : isInJail
+                    ? 'Bạn đang ở trong tù nên bị bỏ qua lượt đấu giá'
+                    : isSpectator
+                      ? 'Đang theo dõi phiên đấu giá'
+                      : 'Bạn đã rút lui khỏi phiên đấu giá'}
               </p>
             </div>
           )}

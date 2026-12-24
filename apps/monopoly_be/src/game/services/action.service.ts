@@ -603,20 +603,25 @@ export class ActionService {
       }
 
       const allPlayers = await tx.player.findMany({
-        where: { gameSessionId, role: 'PLAYER', isBankrupt: false },
+        where: {
+          gameSessionId,
+          role: 'PLAYER',
+          isBankrupt: false,
+          jailTurns: 0,
+        },
         orderBy: { turnOrder: 'asc' },
       });
-      if (allPlayers.length === 0) throw new Error('No players to auction');
 
       const boardState = await tx.boardState.findUnique({
         where: { gameSessionId },
       });
       const excludedPlayerId =
-        declinedPlayerId ?? boardState?.currentTurnId ?? allPlayers[0].id;
+        declinedPlayerId ?? boardState?.currentTurnId ?? allPlayers[0]?.id;
 
+      // Loại người chơi vừa từ chối mua và người chơi đang ở tù (jailTurns > 0)
       const activeBidders = allPlayers
-        .map((p) => p.id)
-        .filter((id) => id !== excludedPlayerId);
+        .filter((p) => (p.jailTurns ?? 0) === 0 && p.id !== excludedPlayerId)
+        .map((p) => p.id);
 
       if (activeBidders.length === 0) {
         await tx.boardState.update({
@@ -635,7 +640,9 @@ export class ActionService {
       }
 
       const currentBidderIndex = 0;
-      const minBid = BOARD_CELLS[position]?.price ?? 0;
+      const basePrice = BOARD_CELLS[position]?.price ?? 0;
+      // Giá khởi điểm đấu giá tăng thêm +50% so với giá gốc để tránh mua hời mà không cần bước vào ô
+      const minBid = Math.ceil((basePrice * 3) / 2);
 
       const pendingActionData = JSON.stringify({
         type: 'AUCTION',

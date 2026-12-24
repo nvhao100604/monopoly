@@ -62,3 +62,8 @@ Khi gom các câu query bằng `Promise.all([tx.player.findUnique(...), tx.board
 
 
 
+## 8. `429 Too Many Requests` oan khi đặt `@nestjs/throttler` sau Ngrok / Reverse Proxy mà thiếu `trust proxy`
+
+Khi expose Backend qua Ngrok (hoặc Railway/Nginx reverse proxy), mọi HTTP request đến NestJS đều có socket peer IP là `127.0.0.1` (còn IP thật của người chơi nằm trong header `X-Forwarded-For`). Nếu không bật `app.set('trust proxy', 1)` và để `ThrottlerGuard` mặc định đọc `req.ip`, toàn bộ người chơi trên Internet bị gom chung vào 1 bucket `127.0.0.1` duy nhất — dẫn tới người thứ 4 bấm nhận OTP hoặc vài người cùng tải trang là dính `429 Too Many Requests` dây chuyền.
+
+**Fix:** Bật `app.set('trust proxy', 1)` trên `NestExpressApplication` (`src/main.ts`) và dùng `ProxyAwareThrottlerGuard` (`src/common/guards/proxy-aware-throttler.guard.ts`) ưu tiên trích xuất hop đầu tiên của `X-Forwarded-For` (kèm nối `:${normalizedEmail}` riêng cho `/auth/send-otp` để nhiều người chơi chung mạng Wi-Fi NAT không khóa nhau). **Nguyên tắc chung rút ra**: mọi cơ chế rate-limit theo IP ở backend chạy sau tunnel/reverse proxy bắt buộc phải cấu hình `trust proxy` và đọc `X-Forwarded-For` chuẩn xác.

@@ -126,6 +126,23 @@ export const apiService = {
     }
   },
 
+  async getActiveRoom(): Promise<{
+    sessionId: string;
+    playerId: string;
+    role: string;
+  } | null> {
+    try {
+      const res = await fetch(`${API_URL}/game/active-room`, {
+        headers: authHeaders(false),
+      });
+      if (!res.ok) return null;
+      const data = await res.json();
+      return data?.activeRoom ?? null;
+    } catch {
+      return null;
+    }
+  },
+
   async joinRoom(roomId?: string, role: string = 'PLAYER') {
     const res = await fetch(`${API_URL}/game/join`, {
       method: 'POST',

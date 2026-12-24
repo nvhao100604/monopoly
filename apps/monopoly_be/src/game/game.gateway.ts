@@ -9,7 +9,7 @@ import {
   MessageBody,
 } from '@nestjs/websockets';
 import { Server, Socket } from 'socket.io';
-import { RoomService } from './services/room.service';
+import { RoomService, type BankruptcyResult } from './services/room.service';
 import { TurnService } from './services/turn.service';
 import { PropertyService } from './services/property.service';
 import { ActionService } from './services/action.service';
@@ -727,6 +727,34 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
     }
   }
 
+  broadcastPlayerLeft(
+    gameSessionId: string,
+    playerId: string,
+    result: BankruptcyResult,
+  ): void {
+    if (!this.server) return;
+
+    this.server.to(gameSessionId).emit('PLAYER_LEFT', {
+      playerId,
+      removed: !result.gameOver && Boolean(result.removed),
+      nextTurnId: result.gameOver ? null : (result.nextTurnId ?? null),
+    });
+
+    if (result.gameOver || !result.removed) {
+      this.server.to(gameSessionId).emit('PLAYER_BANKRUPT', { playerId });
+    }
+
+    if (result.gameOver) {
+      this.chatService.clearRoom(gameSessionId);
+      this.interactionService.clearRoom(gameSessionId);
+      this.server
+        .to(gameSessionId)
+        .emit('GAME_OVER', { ranking: result.ranking });
+    } else if (result.nextTurnId) {
+      this.emitTurnEnded(gameSessionId, { nextTurnId: result.nextTurnId });
+    }
+  }
+
   @SubscribeMessage('LEAVE_ROOM')
   async handleLeaveRoom(
     @ConnectedSocket() client: Socket,
@@ -735,26 +763,7 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
     try {
       const { gameSessionId, playerId } = payload;
       const result = await this.roomService.leaveRoom(gameSessionId, playerId);
-
-      this.server.to(gameSessionId).emit('PLAYER_LEFT', {
-        playerId,
-        removed: !result.gameOver && Boolean(result.removed),
-        nextTurnId: result.gameOver ? null : (result.nextTurnId ?? null),
-      });
-
-      if (result.gameOver || !result.removed) {
-        this.server.to(gameSessionId).emit('PLAYER_BANKRUPT', { playerId });
-      }
-
-      if (result.gameOver) {
-        this.chatService.clearRoom(gameSessionId);
-        this.interactionService.clearRoom(gameSessionId);
-        this.server
-          .to(gameSessionId)
-          .emit('GAME_OVER', { ranking: result.ranking });
-      } else if (result.nextTurnId) {
-        this.emitTurnEnded(gameSessionId, { nextTurnId: result.nextTurnId });
-      }
+      this.broadcastPlayerLeft(gameSessionId, playerId, result);
       return { status: 'success', event: 'LEAVE_ROOM' };
     } catch (error: unknown) {
       return { status: 'error', message: getErrorMessage(error) };

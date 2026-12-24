@@ -379,4 +379,48 @@ describe('RoomService', () => {
       });
     });
   });
+
+  describe('getActiveRoom & leaveOtherActiveRooms (1 user tối đa 1 phòng)', () => {
+    it('getActiveRoom trả về phòng đang hoạt động gần nhất của user', async () => {
+      prisma.player.findFirst.mockResolvedValue({
+        id: 'player-active',
+        gameSessionId: 'room-A',
+        role: 'PLAYER',
+      });
+
+      const active = await service.getActiveRoom('user-1');
+      expect(active).toEqual({
+        sessionId: 'room-A',
+        playerId: 'player-active',
+        role: 'PLAYER',
+      });
+    });
+
+    it('getActiveRoom trả về null khi user không ở phòng nào', async () => {
+      prisma.player.findFirst.mockResolvedValue(null);
+      const active = await service.getActiveRoom('user-1');
+      expect(active).toBeNull();
+    });
+
+    it('leaveOtherActiveRooms tự động gọi leaveRoom cho các phòng cũ khác targetSessionId', async () => {
+      prisma.player.findMany.mockResolvedValue([
+        { id: 'old-player-1', gameSessionId: 'room-A' },
+        { id: 'old-player-2', gameSessionId: 'room-B' },
+      ]);
+      const leaveSpy = jest.spyOn(service, 'leaveRoom').mockResolvedValue({
+        gameOver: false,
+        removed: true,
+        nextTurnId: 'p2',
+      });
+
+      const left = await service.leaveOtherActiveRooms('user-1', 'room-C');
+
+      expect(leaveSpy).toHaveBeenCalledTimes(2);
+      expect(leaveSpy).toHaveBeenNthCalledWith(1, 'room-A', 'old-player-1');
+      expect(leaveSpy).toHaveBeenNthCalledWith(2, 'room-B', 'old-player-2');
+      expect(left).toHaveLength(2);
+      expect(left[0].sessionId).toBe('room-A');
+      expect(left[1].sessionId).toBe('room-B');
+    });
+  });
 });

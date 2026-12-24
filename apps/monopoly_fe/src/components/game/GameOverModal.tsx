@@ -15,7 +15,9 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
   const winner = ranking.find((r) => r.rank === 1);
 
   const handleReturnToLobby = () => {
-    window.location.href = '/';
+    localStorage.removeItem('monopoly_active_session');
+    sessionStorage.removeItem('monopoly_session');
+    window.location.href = '/lobby';
   };
 
   return (

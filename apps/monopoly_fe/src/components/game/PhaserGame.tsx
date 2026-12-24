@@ -1015,13 +1015,15 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
 
     const handleRoomDeleted = () => {
       localStorage.removeItem('monopoly_roomId');
+      localStorage.removeItem('monopoly_active_session');
+      sessionStorage.removeItem('monopoly_session');
       try {
         localStorage.removeItem(logStorageKey);
       } catch {
         // ignore
       }
       alert('Phòng đã bị xóa bởi một người chơi khác!');
-      window.location.reload();
+      window.location.href = '/lobby';
     };
 
     const handlePlayerJoined = () => {
@@ -1128,6 +1130,23 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
     };
 
     const handlePlayerLeft = (data: any) => {
+      if (data.playerId === currentPlayerId) {
+        sessionStorage.removeItem('monopoly_session');
+        try {
+          const activeRaw = localStorage.getItem('monopoly_active_session');
+          if (activeRaw) {
+            const parsed = JSON.parse(activeRaw);
+            if (parsed?.sessionId === testSessionId) {
+              localStorage.removeItem('monopoly_active_session');
+            }
+          }
+        } catch {
+          localStorage.removeItem('monopoly_active_session');
+        }
+        window.location.href = '/lobby';
+        return;
+      }
+
       const playerName = playersRef.current.find(p => p.id === data.playerId)?.user?.username || 'Ai đó';
       pushEventLog(`${playerName} đã rời phòng.`, 'warning');
       if (data.removed) {
@@ -2248,6 +2267,8 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
                   'Bạn có chắc chắn muốn rời phòng? Nếu ván đang diễn ra, bạn sẽ bị xử thua ngay lập tức!'
                 )
               ) {
+                localStorage.removeItem('monopoly_active_session');
+                sessionStorage.removeItem('monopoly_session');
                 socketService.leaveRoom(testSessionId, currentPlayerId, () => {
                   window.location.href = '/lobby';
                 });

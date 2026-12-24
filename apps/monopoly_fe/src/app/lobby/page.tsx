@@ -62,12 +62,29 @@ export default function LobbyPage() {
     }
     apiService
       .getMe()
-      .then((me) => {
+      .then(async (me) => {
+        // Nếu người chơi đang ở trong 1 phòng hoạt động (VD: mở tab mới), tự động đưa thẳng về phòng đó
+        const activeRoom = await apiService.getActiveRoom();
+        if (activeRoom?.sessionId && activeRoom?.playerId) {
+          const payload = JSON.stringify({
+            sessionId: activeRoom.sessionId,
+            playerId: activeRoom.playerId,
+            role: activeRoom.role || 'PLAYER',
+          });
+          sessionStorage.setItem('monopoly_session', payload);
+          localStorage.setItem('monopoly_active_session', payload);
+          router.replace('/game');
+          return;
+        }
+        sessionStorage.removeItem('monopoly_session');
+        localStorage.removeItem('monopoly_active_session');
         setUser(me);
         loadHistory();
       })
       .catch(() => {
         localStorage.removeItem('monopoly_jwt');
+        localStorage.removeItem('monopoly_active_session');
+        sessionStorage.removeItem('monopoly_session');
         router.replace('/auth');
       });
   }, [router, loadHistory]);
@@ -75,6 +92,8 @@ export default function LobbyPage() {
   const handleLogout = () => {
     localStorage.removeItem('monopoly_jwt');
     localStorage.removeItem('monopoly_roomId');
+    localStorage.removeItem('monopoly_active_session');
+    sessionStorage.removeItem('monopoly_session');
     router.replace('/auth');
   };
 
@@ -96,15 +115,14 @@ export default function LobbyPage() {
     setError('');
     try {
       const res = await apiService.joinRoom(roomId || undefined, role);
-      // Lưu session info để /game đọc
-      sessionStorage.setItem(
-        'monopoly_session',
-        JSON.stringify({
-          sessionId: res.sessionId,
-          playerId: res.playerId,
-          role,
-        }),
-      );
+      // Lưu session info vào cả sessionStorage và localStorage để đồng bộ giữa các tab
+      const sessionPayload = JSON.stringify({
+        sessionId: res.sessionId,
+        playerId: res.playerId,
+        role: res.role || role,
+      });
+      sessionStorage.setItem('monopoly_session', sessionPayload);
+      localStorage.setItem('monopoly_active_session', sessionPayload);
       if (roomId) localStorage.setItem('monopoly_roomId', res.sessionId);
       router.push('/game');
     } catch (err: unknown) {

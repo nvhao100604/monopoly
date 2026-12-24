@@ -165,8 +165,91 @@ export class RoomService {
         playerId: player.id,
         username: user.username,
         userId: user.id,
+        role: player.role,
       };
     });
+  }
+
+  /**
+   * Tìm phòng đang hoạt động gần nhất của user (chưa phá sản, ván chưa GAME_OVER/FINISHED).
+   * Dùng khi user mở tab mới hoặc vào lại /lobby để tự động đưa về đúng phòng đang chơi.
+   */
+  async getActiveRoom(userId: string): Promise<{
+    sessionId: string;
+    playerId: string;
+    role: string;
+  } | null> {
+    if (!userId) return null;
+    const activePlayer = await this.prisma.player.findFirst({
+      where: {
+        userId,
+        isBankrupt: false,
+        gameSession: {
+          status: { not: 'FINISHED' },
+          boardState: {
+            is: {
+              state: { not: 'GAME_OVER' },
+            },
+          },
+        },
+      },
+      orderBy: { lastSeen: 'desc' },
+      select: {
+        id: true,
+        gameSessionId: true,
+        role: true,
+      },
+    });
+    if (!activePlayer) return null;
+    return {
+      sessionId: activePlayer.gameSessionId,
+      playerId: activePlayer.id,
+      role: activePlayer.role,
+    };
+  }
+
+  /**
+   * Tự động rời toàn bộ các phòng khác mà user đang tham gia (đảm bảo 1 user chỉ ở tối đa 1 phòng tại 1 thời điểm).
+   */
+  async leaveOtherActiveRooms(
+    userId: string,
+    targetSessionId: string,
+  ): Promise<
+    Array<{ sessionId: string; playerId: string; result: BankruptcyResult }>
+  > {
+    if (!userId || !targetSessionId) return [];
+    const otherMemberships =
+      (await this.prisma.player.findMany({
+        where: {
+          userId,
+          gameSessionId: { not: targetSessionId },
+          isBankrupt: false,
+          gameSession: {
+            status: { not: 'FINISHED' },
+          },
+        },
+        select: { id: true, gameSessionId: true },
+      })) ?? [];
+
+    const leftRooms: Array<{
+      sessionId: string;
+      playerId: string;
+      result: BankruptcyResult;
+    }> = [];
+
+    for (const membership of otherMemberships) {
+      const result = await this.leaveRoom(
+        membership.gameSessionId,
+        membership.id,
+      );
+      leftRooms.push({
+        sessionId: membership.gameSessionId,
+        playerId: membership.id,
+        result,
+      });
+    }
+
+    return leftRooms;
   }
 
   async getPlayersInSession(gameSessionId: string) {

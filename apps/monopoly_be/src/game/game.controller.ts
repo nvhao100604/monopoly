@@ -11,6 +11,7 @@ import { BOARD_CELLS } from './constants/board.constant';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RoomService } from './services/room.service';
 import { PropertyService } from './services/property.service';
+import { GameGateway } from './game.gateway';
 import { AuthenticatedRequest } from '../auth/types/request.types';
 
 @Controller('game')
@@ -18,6 +19,7 @@ export class GameController {
   constructor(
     private readonly roomService: RoomService,
     private readonly propertyService: PropertyService,
+    private readonly gameGateway: GameGateway,
   ) {}
 
   @Get('board')
@@ -44,8 +46,20 @@ export class GameController {
   }
 
   /**
+   * GET /game/active-room
+   * Trả về phòng đang hoạt động hiện tại của user (nếu có) để đồng bộ đa tab.
+   */
+  @UseGuards(JwtAuthGuard)
+  @Get('active-room')
+  async getActiveRoom(@Request() req: AuthenticatedRequest) {
+    const room = await this.roomService.getActiveRoom(req.user.userId);
+    return { activeRoom: room };
+  }
+
+  /**
    * POST /game/join
    * Yêu cầu JWT. userId được lấy từ token, không từ body.
+   * Nếu user đang ở phòng khác, tự động rời phòng cũ và thông báo realtime cho phòng cũ.
    */
   @UseGuards(JwtAuthGuard)
   @Post('join')
@@ -55,6 +69,25 @@ export class GameController {
   ) {
     const userId = req.user.userId;
     const username = req.user.username;
-    return this.roomService.joinRoom(username, body.roomId, userId, body.role);
+    const joined = await this.roomService.joinRoom(
+      username,
+      body.roomId,
+      userId,
+      body.role,
+    );
+
+    const leftRooms = await this.roomService.leaveOtherActiveRooms(
+      userId,
+      joined.sessionId,
+    );
+    for (const left of leftRooms) {
+      this.gameGateway.broadcastPlayerLeft(
+        left.sessionId,
+        left.playerId,
+        left.result,
+      );
+    }
+
+    return joined;
   }
 }

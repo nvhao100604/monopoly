@@ -1,5 +1,70 @@
 import { io, Socket } from 'socket.io-client';
 
+export interface ChatMessagePayload {
+  id: string;
+  sessionId: string;
+  playerId: string;
+  username: string;
+  text: string;
+  timestamp: number;
+  mentions?: string[];
+}
+
+export interface ChatTypingPayload {
+  playerId: string;
+  username: string;
+  isTyping: boolean;
+}
+
+export interface SendChatAck {
+  ok: boolean;
+  id?: string;
+  message?: ChatMessagePayload;
+  error?: string;
+}
+
+export type ThrowableItemType =
+  | 'brick'
+  | 'rock'
+  | 'slipper'
+  | 'tomato'
+  | 'boba';
+
+export interface TalismanPlacedPayload {
+  id: string;
+  playerId: string;
+  username: string;
+  tilePosition: number;
+  angle: number;
+  expiresAt: number;
+}
+
+export interface TalismanTriggeredPayload {
+  sessionId: string;
+  tilePosition: number;
+  victimPlayerId: string;
+  victimUsername: string;
+  ownerUsernames: string[];
+  talismanIds: string[];
+}
+
+export interface ItemThrownPayload {
+  id: string;
+  fromPlayerId: string;
+  fromUsername: string;
+  targetPlayerId: string;
+  targetUsername: string;
+  item: ThrowableItemType;
+  createdAt: number;
+}
+
+export interface InteractionAck {
+  ok: boolean;
+  id?: string;
+  talisman?: TalismanPlacedPayload;
+  error?: string;
+}
+
 class SocketService {
   private socket: Socket | null = null;
   private listeners: Record<string, Function[]> = {};
@@ -21,9 +86,15 @@ class SocketService {
 
     this.socket.on('connect', () => {
       console.log('Connected to Game Socket Gateway');
+      this.emitLocal('SOCKET_CONNECTED', {});
     });
 
     // Listeners for game events
+    this.socket.on('CHAT_MESSAGE', (data) => this.emitLocal('CHAT_MESSAGE', data));
+    this.socket.on('CHAT_TYPING', (data) => this.emitLocal('CHAT_TYPING', data));
+    this.socket.on('TALISMAN_PLACED', (data) => this.emitLocal('TALISMAN_PLACED', data));
+    this.socket.on('TALISMAN_TRIGGERED', (data) => this.emitLocal('TALISMAN_TRIGGERED', data));
+    this.socket.on('ITEM_THROWN', (data) => this.emitLocal('ITEM_THROWN', data));
     this.socket.on('PLAYER_JOINED', (data) => this.emitLocal('PLAYER_JOINED', data));
     this.socket.on('PLAYER_MOVED', (data) => this.emitLocal('PLAYER_MOVED', data));
     this.socket.on('PROPERTY_BOUGHT', (data) => this.emitLocal('PROPERTY_BOUGHT', data));
@@ -205,6 +276,221 @@ class SocketService {
   voteEndGame(gameSessionId: string, playerId: string) {
     if (!this.socket) return;
     this.socket.emit('VOTE_END_GAME', { gameSessionId, playerId });
+  }
+
+  sendChatMessage(
+    gameSessionId: string,
+    playerId: string,
+    username: string,
+    text: string,
+  ): Promise<SendChatAck> {
+    return new Promise((resolve) => {
+      if (!this.socket || !this.socket.connected) {
+        resolve({ ok: false, error: 'Chưa kết nối tới máy chủ.' });
+        return;
+      }
+
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        resolve({ ok: false, error: 'Hết thời gian chờ gửi tin nhắn.' });
+      }, 4000);
+
+      this.socket.emit(
+        'SEND_CHAT',
+        { gameSessionId, sessionId: gameSessionId, playerId, username, text },
+        (ack: SendChatAck | undefined) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          if (ack && typeof ack.ok === 'boolean') {
+            resolve(ack);
+          } else {
+            resolve({ ok: false, error: 'Không nhận được phản hồi từ máy chủ.' });
+          }
+        },
+      );
+    });
+  }
+
+  fetchChatHistory(gameSessionId: string): Promise<ChatMessagePayload[]> {
+    return new Promise((resolve) => {
+      if (!this.socket) {
+        resolve([]);
+        return;
+      }
+
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        resolve([]);
+      }, 4000);
+
+      this.socket.emit(
+        'GET_CHAT_HISTORY',
+        { gameSessionId, sessionId: gameSessionId },
+        (ack: { ok?: boolean; messages?: ChatMessagePayload[] } | undefined) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          if (ack?.ok && Array.isArray(ack.messages)) {
+            resolve(ack.messages);
+          } else {
+            resolve([]);
+          }
+        },
+      );
+    });
+  }
+
+  emitTyping(
+    gameSessionId: string,
+    playerId: string,
+    username: string,
+    isTyping: boolean,
+  ) {
+    this.socket?.volatile.emit('CHAT_TYPING', {
+      gameSessionId,
+      sessionId: gameSessionId,
+      playerId,
+      username,
+      isTyping,
+    });
+  }
+
+  fetchActiveTalismans(gameSessionId: string): Promise<{
+    talismans: TalismanPlacedPayload[];
+    usedPlayerIds: string[];
+  }> {
+    return new Promise((resolve) => {
+      if (!this.socket) {
+        resolve({ talismans: [], usedPlayerIds: [] });
+        return;
+      }
+
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        resolve({ talismans: [], usedPlayerIds: [] });
+      }, 3000);
+
+      this.socket.emit(
+        'GET_ACTIVE_TALISMANS',
+        { gameSessionId, sessionId: gameSessionId },
+        (
+          ack:
+            | {
+                ok?: boolean;
+                talismans?: TalismanPlacedPayload[];
+                usedPlayerIds?: string[];
+              }
+            | undefined,
+        ) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          if (ack?.ok && Array.isArray(ack.talismans)) {
+            resolve({
+              talismans: ack.talismans,
+              usedPlayerIds: Array.isArray(ack.usedPlayerIds)
+                ? ack.usedPlayerIds
+                : [],
+            });
+          } else {
+            resolve({ talismans: [], usedPlayerIds: [] });
+          }
+        },
+      );
+    });
+  }
+
+  placeTalisman(
+    gameSessionId: string,
+    playerId: string,
+    username: string,
+    tilePosition: number,
+  ): Promise<InteractionAck> {
+    return new Promise((resolve) => {
+      if (!this.socket || !this.socket.connected) {
+        resolve({ ok: false, error: 'Chưa kết nối tới máy chủ.' });
+        return;
+      }
+
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        resolve({ ok: false, error: 'Hết thời gian chờ dán bùa.' });
+      }, 3000);
+
+      this.socket.emit(
+        'PLACE_TALISMAN',
+        {
+          gameSessionId,
+          sessionId: gameSessionId,
+          playerId,
+          username,
+          tilePosition,
+        },
+        (ack: InteractionAck | undefined) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          if (ack && typeof ack.ok === 'boolean') {
+            resolve(ack);
+          } else {
+            resolve({ ok: false, error: 'Không thể dán bùa lúc này.' });
+          }
+        },
+      );
+    });
+  }
+
+  throwItem(
+    gameSessionId: string,
+    playerId: string,
+    fromUsername: string,
+    targetPlayerId: string,
+    item: ThrowableItemType,
+  ): Promise<InteractionAck> {
+    return new Promise((resolve) => {
+      if (!this.socket || !this.socket.connected) {
+        resolve({ ok: false, error: 'Chưa kết nối tới máy chủ.' });
+        return;
+      }
+
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        resolve({ ok: false, error: 'Hết thời gian chờ ném đồ.' });
+      }, 3000);
+
+      this.socket.emit(
+        'THROW_ITEM',
+        {
+          gameSessionId,
+          sessionId: gameSessionId,
+          playerId,
+          fromUsername,
+          targetPlayerId,
+          item,
+        },
+        (ack: InteractionAck | undefined) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          if (ack && typeof ack.ok === 'boolean') {
+            resolve(ack);
+          } else {
+            resolve({ ok: false, error: 'Không thể ném đồ lúc này.' });
+          }
+        },
+      );
+    });
   }
 
   // Simple event emitter wrapper for Phaser/React

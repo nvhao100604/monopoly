@@ -1044,3 +1044,592 @@ button:disabled.btn-3d-slate {
 .animate-backdrop-fade {
   animation: backdropFadeIn 0.42s ease-out forwards;
 }
+
+/* ─── 3D Asset Highlight Light Beam & Territory Ownership Markers ────────── */
+.cell-light-beam {
+  position: absolute;
+  --beam-h: 76px;
+  transform-style: preserve-3d;
+  pointer-events: none;
+  z-index: 25;
+}
+
+.cell-beam-floor {
+  position: absolute;
+  inset: 0;
+  transform: translateZ(1.2px);
+  background: radial-gradient(
+    ellipse at 50% 50%,
+    rgba(253, 224, 71, 0.52) 0%,
+    rgba(250, 204, 21, 0.24) 62%,
+    rgba(245, 158, 11, 0.08) 100%
+  );
+  border: 2px solid rgba(250, 204, 21, 0.95);
+  box-shadow:
+    inset 0 0 14px rgba(254, 240, 138, 0.7),
+    0 0 14px rgba(250, 204, 21, 0.45);
+}
+
+.cell-beam-wall {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  height: var(--beam-h);
+  transform-origin: 50% 100%;
+  backface-visibility: visible;
+  pointer-events: none;
+  background: linear-gradient(
+    to top,
+    rgba(250, 204, 21, 0.56) 0%,
+    rgba(253, 224, 71, 0.28) 42%,
+    rgba(254, 240, 138, 0.08) 78%,
+    rgba(254, 240, 138, 0) 100%
+  );
+}
+
+.cell-beam-wall-south {
+  width: var(--bw);
+  top: calc(var(--bh) - var(--beam-h));
+  transform: rotateX(-90deg);
+}
+
+.cell-beam-wall-north {
+  width: var(--bw);
+  top: calc(var(--beam-h) * -1);
+  transform: rotateX(-90deg);
+}
+
+.cell-beam-wall-west {
+  width: var(--bh);
+  left: calc(var(--bh) / -2);
+  top: calc(var(--bh) / 2 - var(--beam-h));
+  transform: rotateZ(90deg) rotateX(-90deg);
+}
+
+.cell-beam-wall-east {
+  width: var(--bh);
+  left: calc(var(--bw) - var(--bh) / 2);
+  top: calc(var(--bh) / 2 - var(--beam-h));
+  transform: rotateZ(-90deg) rotateX(-90deg);
+}
+
+@keyframes beamRingRise {
+  0% {
+    transform: translateZ(4px) scale(0.92);
+    opacity: 0;
+  }
+  18% {
+    opacity: 0.95;
+  }
+  80% {
+    opacity: 0.45;
+  }
+  100% {
+    transform: translateZ(72px) scale(1.04);
+    opacity: 0;
+  }
+}
+
+.cell-beam-ring {
+  position: absolute;
+  inset: 2px;
+  border-radius: 6px;
+  border: 2.5px solid #fef08a;
+  box-shadow:
+    0 0 10px rgba(250, 204, 21, 0.75),
+    inset 0 0 8px rgba(254, 240, 138, 0.45);
+  pointer-events: none;
+  animation: beamRingRise 1.6s cubic-bezier(0.22, 0.61, 0.36, 1) infinite;
+}
+
+.cell-beam-ring-delay {
+  animation-delay: -0.8s;
+}
+
+/* Cột cờ mini 3D đánh dấu chủ sở hữu */
+.owner-flag-anchor {
+  position: absolute;
+  transform-style: preserve-3d;
+  pointer-events: none;
+}
+
+.owner-flag-upright {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0% 100%;
+  transform-style: preserve-3d;
+}
+
+/* ─── 3D Player Speech Bubble (Chat Real-Time) ──────────────────────────── */
+@keyframes speechBubblePop {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -88%) scale(0.75);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(-50%, -100%) scale(1);
+  }
+}
+
+.speech-bubble-anchor {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-style: preserve-3d;
+  pointer-events: none;
+  z-index: 45;
+}
+
+.speech-bubble-card {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: max-content;
+  max-width: 240px;
+  min-width: 56px;
+  padding: 6px 12px;
+  border-radius: 12px;
+  background-color: #fffdf7;
+  color: #0f172a;
+  border: 2px solid #1e293b;
+  box-shadow:
+    inset 0 1.5px 0 #ffffff,
+    0 3px 0 rgba(15, 23, 42, 0.28);
+  font-family: var(--font-sans), 'Be Vietnam Pro', system-ui, sans-serif;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.25;
+  text-align: center;
+  white-space: nowrap;
+  backface-visibility: hidden;
+  animation: speechBubblePop 0.2s cubic-bezier(0.2, 0.9, 0.3, 1) forwards;
+}
+
+.speech-bubble-card::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: -6px;
+  width: 9px;
+  height: 9px;
+  background-color: #fffdf7;
+  border-right: 2px solid #1e293b;
+  border-bottom: 2px solid #1e293b;
+  transform: translateX(-50%) rotate(45deg);
+}
+
+/* ─── 3D Center MONOPOLY Logo & Stacked Paper Card Decks ────────────────── */
+.deck-paper-edges {
+  background-color: #fffdf7 !important;
+  background-image: repeating-linear-gradient(
+    to bottom,
+    #fffdf7 0px,
+    #fffdf7 1.7px,
+    #cbd5e1 1.7px,
+    #cbd5e1 2.5px
+  );
+  border-color: #334155 !important;
+}
+
+.monopoly-3d-word {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  font-family: var(--font-display), 'Baloo 2', 'Be Vietnam Pro', sans-serif;
+  font-size: 56px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  line-height: 1;
+  white-space: nowrap;
+  user-select: none;
+  pointer-events: none;
+}
+
+/* ─── Social Interactions: Talisman Stamp & Throwable Projectiles ───────── */
+@keyframes talismanSlamDown {
+  0% {
+    opacity: 0;
+    transform: translate(
+        calc(-50% + var(--talisman-ox, 0px)),
+        calc(-50% + var(--talisman-oy, 0px))
+      )
+      translateZ(95px) rotateZ(var(--talisman-angle, 0deg)) scale(1.36);
+  }
+  58% {
+    opacity: 1;
+    transform: translate(
+        calc(-50% + var(--talisman-ox, 0px)),
+        calc(-50% + var(--talisman-oy, 0px))
+      )
+      translateZ(2px) rotateZ(var(--talisman-angle, 0deg)) scale(0.93);
+  }
+  78% {
+    opacity: 1;
+    transform: translate(
+        calc(-50% + var(--talisman-ox, 0px)),
+        calc(-50% + var(--talisman-oy, 0px))
+      )
+      translateZ(9px) rotateZ(var(--talisman-angle, 0deg)) scale(1.04);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(
+        calc(-50% + var(--talisman-ox, 0px)),
+        calc(-50% + var(--talisman-oy, 0px))
+      )
+      translateZ(var(--talisman-z, 3px)) rotateZ(var(--talisman-angle, 0deg))
+      scale(1);
+  }
+}
+
+@keyframes talismanShockwaveExpand {
+  0% {
+    opacity: 0.92;
+    transform: translate(-50%, -50%) translateZ(2.5px) scale(0.35);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) translateZ(2.5px) scale(1.85);
+  }
+}
+
+@keyframes talismanBurstFlash {
+  0% {
+    opacity: 1;
+    transform: translate(-50%, -50%) translateZ(6px) scale(0.45);
+  }
+  45% {
+    opacity: 0.95;
+    transform: translate(-50%, -50%) translateZ(18px) scale(1.55);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) translateZ(26px) scale(2.1);
+  }
+}
+
+.talisman-3d-body {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-style: preserve-3d;
+  will-change: transform, opacity;
+  animation: talismanSlamDown 0.36s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.talisman-shockwave-ring {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 54px;
+  height: 54px;
+  border-radius: 9999px;
+  border: 2.5px solid #ef4444;
+  outline: 2px solid #facc15;
+  pointer-events: none;
+  will-change: transform, opacity;
+  animation: talismanShockwaveExpand 0.55s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.talisman-trigger-burst {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 64px;
+  height: 64px;
+  border-radius: 9999px;
+  background: radial-gradient(
+    circle,
+    rgba(254, 240, 138, 0.92) 0%,
+    rgba(249, 115, 22, 0.68) 48%,
+    rgba(220, 38, 38, 0) 76%
+  );
+  border: 2.5px solid #fef08a;
+  pointer-events: none;
+  animation: talismanBurstFlash 0.72s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* Phản ứng quân cờ khi trúng vật phẩm */
+@keyframes pawnHitHeavy {
+  0% {
+    transform: translateZ(0px) scale3d(1, 1, 1);
+  }
+  22% {
+    transform: translateZ(0px) scale3d(1.26, 1.26, 0.64);
+  }
+  52% {
+    transform: translateZ(10px) scale3d(0.9, 0.9, 1.16);
+  }
+  78% {
+    transform: translateZ(0px) scale3d(1.06, 1.06, 0.92);
+  }
+  100% {
+    transform: translateZ(0px) scale3d(1, 1, 1);
+  }
+}
+
+@keyframes pawnHitSlipper {
+  0%,
+  100% {
+    transform: rotateX(0deg) rotateY(0deg);
+  }
+  18% {
+    transform: rotateX(-24deg) rotateY(28deg);
+  }
+  42% {
+    transform: rotateX(18deg) rotateY(-24deg);
+  }
+  68% {
+    transform: rotateX(-12deg) rotateY(14deg);
+  }
+  86% {
+    transform: rotateX(6deg) rotateY(-6deg);
+  }
+}
+
+@keyframes pawnHitSplat {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+  }
+  20% {
+    transform: translate3d(-4px, 3px, 0) scale3d(1.14, 1.14, 0.84);
+  }
+  48% {
+    transform: translate3d(4px, -3px, 4px) scale3d(0.94, 0.94, 1.08);
+  }
+  75% {
+    transform: translate3d(-2px, 2px, 0) scale3d(1.04, 1.04, 0.96);
+  }
+}
+
+.animate-pawn-hit-heavy {
+  transform-origin: 50% 50% 0;
+  animation: pawnHitHeavy 0.52s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.animate-pawn-hit-slipper {
+  transform-origin: 50% 50% 0;
+  animation: pawnHitSlipper 0.56s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.animate-pawn-hit-splat {
+  transform-origin: 50% 50% 0;
+  animation: pawnHitSplat 0.48s ease-out;
+}
+
+/* Hiệu ứng va chạm trên đầu quân cờ (sao choáng, bụi, cà chua, trân châu) */
+@keyframes dizzyOrbitSpin {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) rotate(0deg) scale(0.6);
+  }
+  18% {
+    opacity: 1;
+    transform: translate(-50%, -50%) rotate(75deg) scale(1.05);
+  }
+  82% {
+    opacity: 1;
+    transform: translate(-50%, -50%) rotate(310deg) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) rotate(380deg) scale(0.75);
+  }
+}
+
+@keyframes dustPuffOut {
+  0% {
+    opacity: 0.95;
+    transform: translate(-50%, -50%) translate(0px, 0px) scale(0.4);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) translate(var(--dx, 18px), var(--dy, -12px)) scale(1.25);
+  }
+}
+
+@keyframes tomatoSplatStayFade {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.35) rotate(-14deg);
+  }
+  10% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.14) rotate(6deg);
+  }
+  20% {
+    opacity: 0.96;
+    transform: translate(-50%, -50%) scale(1) rotate(3deg);
+  }
+  76% {
+    opacity: 0.88;
+    transform: translate(-50%, -68%) scale(0.98) rotate(3deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -26%) scale(0.86) rotate(3deg);
+  }
+}
+
+@keyframes bobaPearlFly {
+  0% {
+    opacity: 1;
+    transform: translate(-50%, -50%) translate(0px, 0px) scale(0.5);
+  }
+  42% {
+    opacity: 1;
+    transform: translate(-50%, -50%) translate(calc(var(--px, 16px) * 0.6), calc(var(--py, -18px) - 12px)) scale(1.1);
+  }
+  75% {
+    opacity: 0.95;
+    transform: translate(-50%, -50%) translate(var(--px, 16px), calc(var(--py, 8px) + 6px)) scale(0.95);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) translate(calc(var(--px, 16px) * 1.15), calc(var(--py, 8px) + 2px)) scale(0.7);
+  }
+}
+
+@keyframes slapStarPop {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.35) rotate(-18deg);
+  }
+  25% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.18) rotate(8deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(1.36) rotate(16deg);
+  }
+}
+
+.impact-dizzy-orbit {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 44px;
+  height: 26px;
+  pointer-events: none;
+  animation: dizzyOrbitSpin 1.05s linear forwards;
+}
+
+.impact-dust-puff {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 11px;
+  height: 11px;
+  border-radius: 9999px;
+  background-color: #f1f5f9;
+  border: 1.5px solid #475569;
+  pointer-events: none;
+  animation: dustPuffOut 0.62s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.impact-tomato-splat {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+  animation: tomatoSplatStayFade 2.5s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.impact-boba-pearl {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  background: radial-gradient(circle at 32% 30%, #64748b 0%, #0f172a 55%, #020617 100%);
+  border: 1.2px solid #020617;
+  pointer-events: none;
+  animation: bobaPearlFly 0.95s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.impact-slap-burst {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+  animation: slapStarPop 0.58s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* Vòng chọn mục tiêu dưới chân quân cờ đối thủ khi đang ở chế độ Ném đồ */
+.pawn-throw-target-ring {
+  position: absolute;
+  left: -20px;
+  top: -20px;
+  width: 40px;
+  height: 40px;
+  border-radius: 9999px;
+  border: 2.5px dashed #ef4444;
+  background-color: rgba(239, 68, 68, 0.16);
+  box-shadow: 0 0 0 2px rgba(254, 240, 138, 0.75);
+  transform: translateZ(1.4px);
+  transition: transform 0.14s ease, background-color 0.14s ease;
+}
+
+.pawn-throw-hitbox:hover .pawn-throw-target-ring {
+  background-color: rgba(239, 68, 68, 0.34);
+  transform: translateZ(1.8px) scale(1.14);
+}
+
+/* Vòng tròn hồi chiêu ném đồ 1 giây xoay theo chiều kim đồng hồ (Clockwise) */
+@keyframes throwCooldownRingCW {
+  0% {
+    stroke-dashoffset: 56.55;
+  }
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes throwCooldownHandCW {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+.animate-throw-ring-cw {
+  stroke-dasharray: 56.55;
+  stroke-dashoffset: 56.55;
+  animation: throwCooldownRingCW 1s linear forwards;
+}
+
+.animate-throw-hand-cw {
+  transform-origin: 12px 12px;
+  animation: throwCooldownHandCW 1s linear forwards;
+}
+
+
+/* Meme nảy nhẹ khi mở popup nộp tiền tô */
+@keyframes memeBouncePop {
+  0% {
+    opacity: 0;
+    transform: scale(0.6) translateY(12px);
+  }
+  55% {
+    opacity: 1;
+    transform: scale(1.08) translateY(-4px);
+  }
+  78% {
+    transform: scale(0.97) translateY(1px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.animate-meme-bounce {
+  animation: memeBouncePop 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+}

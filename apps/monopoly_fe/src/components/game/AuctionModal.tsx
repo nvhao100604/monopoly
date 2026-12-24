@@ -10,6 +10,7 @@ import {
   Flag,
   AlertCircle,
   Clock,
+  Minimize2,
 } from 'lucide-react';
 
 interface AuctionModalProps {
@@ -20,6 +21,8 @@ interface AuctionModalProps {
   players: any[];
   testSessionId: string;
   boardData?: any[];
+  hidden?: boolean;
+  onMinimize?: () => void;
 }
 
 export const AuctionModal: React.FC<AuctionModalProps> = ({
@@ -30,6 +33,8 @@ export const AuctionModal: React.FC<AuctionModalProps> = ({
   players,
   testSessionId,
   boardData,
+  hidden = false,
+  onMinimize,
 }) => {
   const [bidAmount, setBidAmount] = useState<number>(0);
   const [errorMsg, setErrorMsg] = useState<string>('');
@@ -103,7 +108,11 @@ export const AuctionModal: React.FC<AuctionModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 bg-slate-950/60 z-[150] flex items-center justify-center p-4 backdrop-blur-sm">
+    <div
+      className={`fixed inset-0 bg-slate-950/60 z-[150] items-center justify-center p-4 backdrop-blur-sm ${
+        hidden ? 'hidden' : 'flex'
+      }`}
+    >
       <div className="bg-modal-tactile rounded-2xl max-w-md w-full overflow-hidden relative">
         <div className="bg-amber-400 px-5 py-3.5 text-center border-b-2 border-slate-900">
           <h3 className="text-xl font-display font-extrabold text-slate-950 uppercase tracking-wide flex items-center justify-center gap-2">
@@ -113,14 +122,24 @@ export const AuctionModal: React.FC<AuctionModalProps> = ({
         </div>
 
         <div className="p-6 space-y-4">
-          <div className="text-center text-slate-700">
-            <p className="text-sm font-bold flex items-center justify-center gap-1.5">
-              <Tag className="w-4 h-4 text-amber-700" />
-              <span>Đang đấu giá:</span>
-              <span className="font-display font-extrabold text-amber-800 text-base">
+          <div className="flex items-center justify-between gap-2 text-slate-700">
+            <p className="text-sm font-bold flex items-center gap-1.5 min-w-0">
+              <Tag className="w-4 h-4 text-amber-700 shrink-0" />
+              <span className="shrink-0">Đang đấu giá:</span>
+              <span className="font-display font-extrabold text-amber-800 text-base truncate">
                 {cellName}
               </span>
             </p>
+            {onMinimize && (
+              <button
+                type="button"
+                onClick={onMinimize}
+                title="Thu gọn để xem bàn cờ"
+                className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-600 hover:text-slate-900 hover:bg-[#efe7d6] transition-colors cursor-pointer shrink-0"
+              >
+                <Minimize2 className="w-4 h-4" />
+              </button>
+            )}
           </div>
 
           <div className="bg-inset-well p-4 rounded-xl flex justify-between items-center">

@@ -140,99 +140,24 @@ export default class MainScene extends Phaser.Scene {
     g.lineStyle(1, 0xfde68a, 0.22);
     g.strokeRect(innerStart + 22, innerStart + 22, innerSize - 44, innerSize - 44);
 
-    // Hai khay rút thẻ Khí Vận (trên-trái) và Cơ Hội (dưới-phải)
-    this.drawCardDeckSlot(215, 225, -45, 'KHÍ VẬN', '★', 0x0ea5e9, 0xe0f2fe);
-    this.drawCardDeckSlot(585, 575, -45, 'CƠ HỘI', '?', 0xf59e0b, 0xfef3c7);
-
-    // Bảng biểu trưng MONOPOLY dạng dải băng cổ điển viền vàng
-    const banner = this.add.container(this.boardSize / 2, this.boardSize / 2);
-    const bg = this.add.graphics();
-    // Bóng đổ dải băng
-    bg.fillStyle(0x052e16, 0.48);
-    bg.fillRoundedRect(-208, -42, 416, 92, 16);
-    // Thân băng đỏ thẫm + viền vàng kem
-    bg.fillStyle(0xdc2626, 1);
-    bg.fillRoundedRect(-210, -48, 420, 90, 16);
-    bg.lineStyle(4, 0xfef08a, 1);
-    bg.strokeRoundedRect(-210, -48, 420, 90, 16);
-    bg.lineStyle(1.5, 0x991b1b, 0.8);
-    bg.strokeRoundedRect(-202, -40, 404, 74, 11);
-    banner.add(bg);
-
-    const logoText = this.add
-      .text(0, -3, 'MONOPOLY', {
-        fontFamily: 'Outfit, Plus Jakarta Sans, Arial, sans-serif',
-        fontSize: '58px',
-        color: '#ffffff',
-        fontStyle: 'bold',
-        stroke: '#7f1d1d',
-        strokeThickness: 6,
-        shadow: { offsetX: 0, offsetY: 3, color: 'rgba(0,0,0,0.45)', blur: 4, fill: true },
-      })
-      .setOrigin(0.5)
-      .setResolution(2);
-    banner.add(logoText);
-
-    const subText = this.add
-      .text(0, 56, 'EDITION VIỆT NAM', {
-        fontFamily: 'Outfit, Plus Jakarta Sans, Arial, sans-serif',
-        fontSize: '12px',
-        color: '#fef08a',
-        fontStyle: 'bold',
-        letterSpacing: 4,
-      })
-      .setOrigin(0.5)
-      .setResolution(2);
-    banner.add(subText);
+    // Khung đặt thẻ chìm nhẹ trên mặt nỉ (xấp thẻ 3D & bảng MONOPOLY 3D được dựng nổi trong Board3DPiecesLayer)
+    this.drawCardDeckTrayOutline(215, 225, -45, 0x38bdf8);
+    this.drawCardDeckTrayOutline(585, 575, -45, 0xfbbf24);
   }
 
-  private drawCardDeckSlot(
+  private drawCardDeckTrayOutline(
     x: number,
     y: number,
     angle: number,
-    label: string,
-    symbol: string,
     accentHex: number,
-    tintHex: number
   ) {
     const deck = this.add.container(x, y);
     deck.setAngle(angle);
 
     const g = this.add.graphics();
-    // Chồng thẻ giả tạo chiều dày
-    g.fillStyle(0x064e3b, 0.45);
-    g.fillRoundedRect(-64, -38, 134, 82, 10);
-    g.fillStyle(0xffffff, 0.88);
-    g.fillRoundedRect(-66, -42, 132, 80, 10);
-    g.fillStyle(tintHex, 1);
-    g.fillRoundedRect(-68, -45, 132, 80, 10);
-    g.lineStyle(2.5, accentHex, 0.95);
-    g.strokeRoundedRect(-68, -45, 132, 80, 10);
-    g.lineStyle(1, accentHex, 0.35);
-    g.strokeRoundedRect(-61, -38, 118, 66, 6);
+    g.lineStyle(2, accentHex, 0.42);
+    g.strokeRoundedRect(-71, -45, 142, 90, 11);
     deck.add(g);
-
-    const icon = this.add
-      .text(0, -14, symbol, {
-        fontFamily: 'Outfit, Arial, sans-serif',
-        fontSize: '28px',
-        color: `#${accentHex.toString(16).padStart(6, '0')}`,
-        fontStyle: 'bold',
-      })
-      .setOrigin(0.5)
-      .setResolution(2);
-    deck.add(icon);
-
-    const title = this.add
-      .text(0, 18, label, {
-        fontFamily: 'Outfit, Plus Jakarta Sans, Arial, sans-serif',
-        fontSize: '11px',
-        color: '#1e293b',
-        fontStyle: 'bold',
-      })
-      .setOrigin(0.5)
-      .setResolution(2);
-    deck.add(title);
   }
 
   private createCell(p: number, x: number, y: number, w: number, h: number, cell: any) {

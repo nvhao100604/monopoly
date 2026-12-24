@@ -3,7 +3,15 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 import * as Phaser from 'phaser';
 import { gameConfig } from '@/game/config';
-import { socketService } from '@/game/services/socket.service';
+import {
+  socketService,
+  type ChatMessagePayload,
+  type ChatTypingPayload,
+  type ItemThrownPayload,
+  type TalismanPlacedPayload,
+  type TalismanTriggeredPayload,
+  type ThrowableItemType,
+} from '@/game/services/socket.service';
 import PlayerScoreboard from './PlayerScoreboard';
 import { AuctionModal } from './AuctionModal';
 import { GameOverModal } from './GameOverModal';
@@ -12,9 +20,20 @@ import { Dice3DModal } from './Dice3DModal';
 import { UtilityRollModal } from './UtilityRollModal';
 import { Board3DPiecesLayer } from './Board3DPiecesLayer';
 import { AnimatedBalance } from './AnimatedBalance';
-import { ActivityLogPanel, ActivityLogItem } from './ActivityLogPanel';
+import { ActivityLogPanel, ActivityLogItem, DrawerTab } from './ActivityLogPanel';
 import { FlyingCardModal } from './FlyingCardModal';
+import type { ImpactVfx, ProjectileFlight } from './Interaction3DEffects';
+import {
+  SocialInteractionBar,
+  type SocialInteractionMode,
+} from './SocialInteractionBar';
 import { resolveCardReaction } from '@/game/utils/cardReaction';
+import { playMentionTing } from '@/game/utils/chatNotification';
+import {
+  playItemImpactSound,
+  playTalismanSlapSound,
+  playTalismanTriggerSound,
+} from '@/game/utils/interactionSound';
 import {
   Dices,
   Briefcase,
@@ -50,6 +69,9 @@ import {
   Wrench,
   Clock,
   X,
+  Minimize2,
+  Maximize2,
+  Wallet,
 } from 'lucide-react';
 
 export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { sessionId: string; playerId: string, role?: string }) {
@@ -109,10 +131,22 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
     nextTurnId: string | null;
   } | null>(null);
   const [hoveredCell, setHoveredCell] = useState<{ position: number; x: number; y: number } | null>(null);
+  const [hoveredAssetPos, setHoveredAssetPos] = useState<number | null>(null);
   const [inspectedCell, setInspectedCell] = useState<any>(null);
+  const [isModalMinimized, setIsModalMinimized] = useState(false);
 
   const [utilityRollPending, setUtilityRollPending] = useState<{ multiplier: number; position: number } | null>(null);
-  const [utilityRollResult, setUtilityRollResult] = useState<{ dice1: number; dice2: number; total: number; multiplier: number; amount: number } | null>(null);
+  const [utilityRollResult, setUtilityRollResult] = useState<{
+    dice1: number;
+    dice2: number;
+    total: number;
+    multiplier: number;
+    amount: number;
+    position?: number;
+    ownerId?: string | null;
+    ownerName?: string | null;
+    cellName?: string | null;
+  } | null>(null);
 
   const [isAuctionModalOpen, setIsAuctionModalOpen] = useState(false);
   const [auctionData, setAuctionData] = useState<any>(null);
@@ -207,7 +241,96 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
   const logStorageKey = `monopoly_logs_${sessionId}`;
   const [activityLogs, setActivityLogs] = useState<ActivityLogItem[]>([]);
   const [isLogOpen, setIsLogOpen] = useState<boolean>(false);
+  const [activeDrawerTab, setActiveDrawerTab] = useState<DrawerTab>('chat');
   const [unreadLogCount, setUnreadLogCount] = useState<number>(0);
+  const [chatMessages, setChatMessages] = useState<ChatMessagePayload[]>([]);
+  const [unreadChatCount, setUnreadChatCount] = useState<number>(0);
+  const [hasUnreadMention, setHasUnreadMention] = useState<boolean>(false);
+  const [typingUsers, setTypingUsers] = useState<Record<string, string>>({});
+  const [speechBubbles, setSpeechBubbles] = useState<Record<string, { id: string; text: string }>>({});
+
+  // Trạng thái tương tác xã hội thời gian thực (Dán bùa theo lượt đối thủ & Ném vật phẩm hồi chiêu 1s)
+  const [interactionMode, setInteractionMode] = useState<SocialInteractionMode>('idle');
+  const [selectedThrowItem, setSelectedThrowItem] = useState<ThrowableItemType>('slipper');
+  const [activeTalismans, setActiveTalismans] = useState<TalismanPlacedPayload[]>([]);
+  const activeTalismansRef = useRef<TalismanPlacedPayload[]>([]);
+  useEffect(() => {
+    activeTalismansRef.current = activeTalismans;
+  }, [activeTalismans]);
+  const [hasUsedTalismanThisTurn, setHasUsedTalismanThisTurn] = useState<boolean>(false);
+  const prevTurnOwnerRef = useRef<string | null>(null);
+  const [talismanBursts, setTalismanBursts] = useState<Record<number, number>>({});
+  const pendingTalismanTriggerRef = useRef<TalismanTriggeredPayload | null>(null);
+  const lastTriggeredMoveKeyRef = useRef<string>('');
+  const [activeProjectiles, setActiveProjectiles] = useState<ProjectileFlight[]>([]);
+  const [activeImpacts, setActiveImpacts] = useState<ImpactVfx[]>([]);
+  const [pawnHits, setPawnHits] = useState<
+    Record<string, { tick: number; item: ThrowableItemType }>
+  >({});
+  const throwCooldownUntilRef = useRef<number>(0);
+  const [isThrowCoolingDown, setIsThrowCoolingDown] = useState<boolean>(false);
+  const [throwCooldownCycleKey, setThrowCooldownCycleKey] = useState<number>(0);
+  const throwCooldownTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [interactionFeedback, setInteractionFeedback] = useState<string | null>(null);
+  const interactionFeedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const impactTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+
+  const showInteractionFeedback = useCallback((msg: string) => {
+    setInteractionFeedback(msg);
+    if (interactionFeedbackTimerRef.current) {
+      clearTimeout(interactionFeedbackTimerRef.current);
+    }
+    interactionFeedbackTimerRef.current = setTimeout(() => {
+      setInteractionFeedback(null);
+    }, 2200);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (interactionFeedbackTimerRef.current) {
+        clearTimeout(interactionFeedbackTimerRef.current);
+      }
+      if (throwCooldownTimerRef.current) {
+        clearTimeout(throwCooldownTimerRef.current);
+      }
+      impactTimersRef.current.forEach((t) => clearTimeout(t));
+      impactTimersRef.current = [];
+    };
+  }, []);
+
+  // Hết lượt nào thì mất bùa, sang người chơi mới thì hồi lại lượt dán bùa; tới lượt mình thì tắt chế độ chọn ô bùa
+  useEffect(() => {
+    if (!currentTurnId) return;
+    const prev = prevTurnOwnerRef.current;
+    prevTurnOwnerRef.current = currentTurnId;
+
+    if (currentTurnId === playerId) {
+      setInteractionMode((m) => (m === 'talisman' ? 'idle' : m));
+    }
+
+    if (prev !== null && prev !== currentTurnId) {
+      setActiveTalismans([]);
+      setTalismanBursts({});
+      setHasUsedTalismanThisTurn(false);
+    }
+  }, [currentTurnId, playerId]);
+
+  const typingTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+  const speechTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+
+  const activeDrawerTabRef = useRef<DrawerTab>(activeDrawerTab);
+  useEffect(() => {
+    activeDrawerTabRef.current = activeDrawerTab;
+  }, [activeDrawerTab]);
+
+  useEffect(() => {
+    const typingTimers = typingTimersRef.current;
+    const speechTimers = speechTimersRef.current;
+    return () => {
+      Object.values(typingTimers).forEach((t) => clearTimeout(t));
+      Object.values(speechTimers).forEach((t) => clearTimeout(t));
+    };
+  }, []);
 
   // Phục hồi nhật ký gần nhất của phòng khi F5
   useEffect(() => {
@@ -253,7 +376,7 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
         }
         return next;
       });
-      if (!isLogOpenRef.current) {
+      if (!isLogOpenRef.current || activeDrawerTabRef.current !== 'log') {
         setUnreadLogCount((prev) => Math.min(99, prev + 1));
       }
 
@@ -314,6 +437,9 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
     if (data.wentToJailByDoubles) {
       const playerName = playersRef.current.find(p => p.id === data.playerId)?.user?.username || 'Ai đó';
       pushEventLog(`${playerName} đổ đúp 3 lần liên tiếp — Bị bắt vào tù!`, 'error');
+    } else if (data.rolledDoubleToGetOutOfJail) {
+      const playerName = playersRef.current.find(p => p.id === data.playerId)?.user?.username || 'Ai đó';
+      pushEventLog(`${playerName} đổ đôi — Đã ra khỏi tù! Hãy lắc xúc xắc để di chuyển.`, 'success');
     } else if (data.forceStayInJail) {
       const playerName = playersRef.current.find(p => p.id === data.playerId)?.user?.username || 'Ai đó';
       pushEventLog(`${playerName} không đổ ra đôi. Ở lại tù!`, 'error');
@@ -493,9 +619,39 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
 
     socketService.connect();
     socketService.joinRoom(testSessionId, currentPlayerId);
+    void socketService.fetchChatHistory(testSessionId).then((history) => {
+      if (history.length > 0) setChatMessages(history);
+    });
+    void socketService.fetchActiveTalismans(testSessionId).then((state) => {
+      const now = Date.now();
+      const valid = state.talismans.filter((t) => t.expiresAt > now);
+      setActiveTalismans(valid);
+      setHasUsedTalismanThisTurn(
+        state.usedPlayerIds.includes(currentPlayerId) ||
+          valid.some((t) => t.playerId === currentPlayerId),
+      );
+    });
     loadData();
 
+    const handleSocketConnected = () => {
+      socketService.joinRoom(testSessionId, currentPlayerId);
+      void socketService.fetchChatHistory(testSessionId).then((history) => {
+        if (history.length > 0) setChatMessages(history);
+      });
+      void socketService.fetchActiveTalismans(testSessionId).then((state) => {
+        const now = Date.now();
+        const valid = state.talismans.filter((t) => t.expiresAt > now);
+        setActiveTalismans(valid);
+        setHasUsedTalismanThisTurn(
+          state.usedPlayerIds.includes(currentPlayerId) ||
+            valid.some((t) => t.playerId === currentPlayerId),
+        );
+      });
+    };
+    socketService.on('SOCKET_CONNECTED', handleSocketConnected);
+
     return () => {
+      socketService.off('SOCKET_CONNECTED', handleSocketConnected);
       socketService.disconnect();
     };
   }, [testSessionId, currentPlayerId]);
@@ -683,7 +839,13 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
       setWaitingForAction(false);
       
       if (data.nextTurnId) {
-        setCurrentTurnId(data.nextTurnId);
+        if (data.talismansCleared) {
+        setActiveTalismans([]);
+        setTalismanBursts({});
+        setHasUsedTalismanThisTurn(false);
+      }
+
+      setCurrentTurnId(data.nextTurnId);
       setIsPawnAnimating(false);
         if (data.payerId === currentPlayerId) {
           socketService.endTurn(testSessionId, data.nextTurnId);
@@ -720,13 +882,19 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
         }
         return p;
       }));
-      // Hiển thị kết quả tung xúc xắc 3D + đếm ngược 3 giây trong UtilityRollModal
+      // Hiển thị kết quả tung xúc xắc 3D trong UtilityRollModal kèm tên công ty & chủ sở hữu
+      const utilityCellName =
+        boardDataRef.current.find((c) => c.position === data.position)?.name || null;
       setUtilityRollResult({
         dice1: data.utilityDice.dice1,
         dice2: data.utilityDice.dice2,
         total: data.utilityDice.total,
         multiplier: data.multiplier ?? (data.utilityDice.total ? Math.round(data.rentAmount / data.utilityDice.total) : 4),
         amount: data.rentAmount,
+        position: data.position,
+        ownerId: data.ownerId ?? null,
+        ownerName,
+        cellName: utilityCellName,
       });
       setUtilityRollPending(null);
     };
@@ -749,12 +917,24 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
       setPlayers(prev => prev.map(p => p.id === data.playerId ? {
         ...p,
         balance: data.newBalance,
-        properties: (p.properties || []).map((prop: any) => prop.position === data.position ? { ...prop, isMortgaged: true, mortgagedAtRoll } : prop)
+        properties: (p.properties || []).map((prop: any) =>
+          prop.position === data.position
+            ? { ...prop, isMortgaged: true, mortgagedAtRoll, houses: 0, hotels: 0 }
+            : prop
+        )
       } : p));
       if (data.playerId === currentPlayerId) {
-        setMyProperties(prev => prev.map(prop => prop.position === data.position ? { ...prop, isMortgaged: true, mortgagedAtRoll } : prop));
+        setMyProperties(prev =>
+          prev.map(prop =>
+            prop.position === data.position
+              ? { ...prop, isMortgaged: true, mortgagedAtRoll, houses: 0, hotels: 0 }
+              : prop
+          )
+        );
       }
-      setCurrentPropertyDetails((prev: any) => prev ? { ...prev, isMortgaged: true, mortgagedAtRoll } : prev);
+      setCurrentPropertyDetails((prev: any) =>
+        prev ? { ...prev, isMortgaged: true, mortgagedAtRoll, houses: 0, hotels: 0 } : prev
+      );
     };
 
     const handlePropertyUnmortgaged = (data: any) => {
@@ -797,6 +977,21 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
       setIsPawnAnimating(false);
       setActivityLogs([]);
       setUnreadLogCount(0);
+      setChatMessages([]);
+      setUnreadChatCount(0);
+      setHasUnreadMention(false);
+      setTypingUsers({});
+      setSpeechBubbles({});
+      setActiveTalismans([]);
+      setHasUsedTalismanThisTurn(false);
+      prevTurnOwnerRef.current = null;
+      pendingTalismanTriggerRef.current = null;
+      setTalismanBursts({});
+      setActiveProjectiles([]);
+      setActiveImpacts([]);
+      setPawnHits({});
+      setIsThrowCoolingDown(false);
+      setInteractionMode('idle');
       try {
         localStorage.removeItem(logStorageKey);
       } catch {
@@ -849,6 +1044,12 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
             detail: { ...staleData, skipAnimation: true, skipDoneEvent: true },
           }),
         );
+      }
+
+      if (data.talismansCleared) {
+        setActiveTalismans([]);
+        setTalismanBursts({});
+        setHasUsedTalismanThisTurn(false);
       }
 
       setCurrentTurnId(data.nextTurnId);
@@ -933,7 +1134,13 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
         setPlayers(prev => prev.filter(p => p.id !== data.playerId));
       }
       if (data.nextTurnId) {
-        setCurrentTurnId(data.nextTurnId);
+        if (data.talismansCleared) {
+        setActiveTalismans([]);
+        setTalismanBursts({});
+        setHasUsedTalismanThisTurn(false);
+      }
+
+      setCurrentTurnId(data.nextTurnId);
       setIsPawnAnimating(false);
       }
     };
@@ -1002,6 +1209,161 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
       });
     };
 
+    const handleChatMessage = (msg: ChatMessagePayload) => {
+      if (!msg?.id) return;
+      setChatMessages((prev) => {
+        if (prev.some((m) => m.id === msg.id)) return prev;
+        return [...prev, msg].slice(-50);
+      });
+
+      if (msg.playerId !== currentPlayerId) {
+        const isMentioningMe =
+          Array.isArray(msg.mentions) &&
+          (msg.mentions.includes(currentPlayerId) || msg.mentions.includes('ALL'));
+
+        if (isMentioningMe) {
+          playMentionTing();
+        }
+
+        // Tự động mở panel góc dưới trái, chuyển sang tab Chat và reset số tin chưa đọc (không auto-focus ô input)
+        setIsLogOpen(true);
+        setActiveDrawerTab('chat');
+        setUnreadChatCount(0);
+        setHasUnreadMention(false);
+      }
+
+      // Hiển thị bong bóng thoại 3D trên đầu nhân vật (tự ẩn sau 4s, reset timer nếu nhắn tiếp)
+      setSpeechBubbles((prev) => ({
+        ...prev,
+        [msg.playerId]: { id: msg.id, text: msg.text },
+      }));
+      if (speechTimersRef.current[msg.playerId]) {
+        clearTimeout(speechTimersRef.current[msg.playerId]);
+      }
+      speechTimersRef.current[msg.playerId] = setTimeout(() => {
+        setSpeechBubbles((prev) => {
+          const next = { ...prev };
+          if (next[msg.playerId]?.id === msg.id) {
+            delete next[msg.playerId];
+          }
+          return next;
+        });
+        delete speechTimersRef.current[msg.playerId];
+      }, 4000);
+    };
+
+    const handleChatTyping = (payload: ChatTypingPayload) => {
+      if (!payload?.playerId || payload.playerId === currentPlayerId) return;
+      const pid = payload.playerId;
+
+      if (typingTimersRef.current[pid]) {
+        clearTimeout(typingTimersRef.current[pid]);
+        delete typingTimersRef.current[pid];
+      }
+
+      if (!payload.isTyping) {
+        setTypingUsers((prev) => {
+          if (!(pid in prev)) return prev;
+          const next = { ...prev };
+          delete next[pid];
+          return next;
+        });
+        return;
+      }
+
+      setTypingUsers((prev) => ({
+        ...prev,
+        [pid]: payload.username || 'Ai đó',
+      }));
+
+      // Tự ẩn sau 3 giây nếu không có cập nhật mới
+      typingTimersRef.current[pid] = setTimeout(() => {
+        setTypingUsers((prev) => {
+          if (!(pid in prev)) return prev;
+          const next = { ...prev };
+          delete next[pid];
+          return next;
+        });
+        delete typingTimersRef.current[pid];
+      }, 3000);
+    };
+
+    const handleTalismanPlaced = (data: TalismanPlacedPayload) => {
+      if (!data?.id) return;
+      const now = Date.now();
+      setActiveTalismans((prev) => [
+        ...prev.filter(
+          (t) => t.playerId !== data.playerId && t.expiresAt > now,
+        ),
+        data,
+      ]);
+      if (data.playerId === currentPlayerId) {
+        setHasUsedTalismanThisTurn(true);
+      }
+      playTalismanSlapSound();
+    };
+
+    const handleItemThrown = (data: ItemThrownPayload) => {
+      if (!data?.id || !data.fromPlayerId || !data.targetPlayerId) return;
+      setActiveProjectiles((prev) => {
+        if (prev.some((f) => f.id === data.id)) return prev;
+        // Giới hạn tối đa 6 vật phẩm bay đồng thời để mượt trên mọi máy
+        return [
+          ...prev,
+          {
+            id: data.id,
+            fromPlayerId: data.fromPlayerId,
+            targetPlayerId: data.targetPlayerId,
+            item: data.item,
+          },
+        ].slice(-6);
+      });
+    };
+
+    const handleTalismanTriggered = (data: TalismanTriggeredPayload) => {
+      if (
+        !data ||
+        typeof data.tilePosition !== 'number' ||
+        !Array.isArray(data.ownerUsernames) ||
+        data.ownerUsernames.length === 0
+      ) {
+        return;
+      }
+      // Nếu quân cờ vẫn đang lắc xúc xắc hoặc nhảy từng ô trên tab hiện tại, giữ lại chờ lúc đáp đúng ô mới phát nổ
+      const isMoveInFlight =
+        typeof document !== 'undefined' &&
+        !document.hidden &&
+        (Boolean(dice3DDataRef.current?.isOpen) ||
+          Boolean(pendingMoveDataRef.current));
+
+      if (isMoveInFlight) {
+        pendingTalismanTriggerRef.current = data;
+        return;
+      }
+
+      setTalismanBursts((prev) => ({
+        ...prev,
+        [data.tilePosition]: (prev[data.tilePosition] || 0) + 1,
+      }));
+      playTalismanTriggerSound();
+      const ownersLabel = data.ownerUsernames.join(', ');
+      const toastId = `${Date.now()}-${Math.random()}`;
+      setLiveToast({
+        id: toastId,
+        message: `Bùa của ${ownersLabel} linh nghiệm lên ${data.victimUsername || 'đối thủ'} rồi!`,
+        type: 'warning',
+      });
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = setTimeout(() => {
+        setLiveToast(null);
+      }, 3200);
+    };
+
+    socketService.on('CHAT_MESSAGE', handleChatMessage);
+    socketService.on('CHAT_TYPING', handleChatTyping);
+    socketService.on('TALISMAN_PLACED', handleTalismanPlaced);
+    socketService.on('TALISMAN_TRIGGERED', handleTalismanTriggered);
+    socketService.on('ITEM_THROWN', handleItemThrown);
     socketService.on('PLAYER_MOVED', handlePlayerMoved);
     socketService.on('PROPERTY_BOUGHT', handlePropertyBought);
     socketService.on('PROPERTY_UPGRADED', handlePropertyUpgraded);
@@ -1028,6 +1390,11 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
     socketService.on('SKIP_TURN_ERROR', handleSkipTurnError);
 
     return () => {
+      socketService.off('CHAT_MESSAGE', handleChatMessage);
+      socketService.off('CHAT_TYPING', handleChatTyping);
+      socketService.off('TALISMAN_PLACED', handleTalismanPlaced);
+      socketService.off('TALISMAN_TRIGGERED', handleTalismanTriggered);
+      socketService.off('ITEM_THROWN', handleItemThrown);
       socketService.off('PLAYER_MOVED', handlePlayerMoved);
       socketService.off('PROPERTY_BOUGHT', handlePropertyBought);
       socketService.off('PROPERTY_UPGRADED', handlePropertyUpgraded);
@@ -1072,6 +1439,66 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
       setPlayers(prev => prev.map(p =>
         p.id === data.playerId ? { ...p, position: data.newPosition } : p
       ));
+
+      // Phát nổ sáng + liveToast khi quân cờ đáp trúng ô đang có bùa đối thủ (ưu tiên payload chuẩn từ TALISMAN_TRIGGERED)
+      if (!data.rolledDoubleToGetOutOfJail && typeof data.newPosition === 'number') {
+        const now = Date.now();
+        const queuedTrigger = pendingTalismanTriggerRef.current;
+        pendingTalismanTriggerRef.current = null;
+
+        let targetTile: number | null = null;
+        let ownerNames: string[] = [];
+        let victimName =
+          playersRef.current.find((p) => p.id === data.playerId)?.user?.username ||
+          'Ai đó';
+
+        if (queuedTrigger && queuedTrigger.victimPlayerId === data.playerId) {
+          targetTile = queuedTrigger.tilePosition;
+          ownerNames = queuedTrigger.ownerUsernames;
+          victimName = queuedTrigger.victimUsername || victimName;
+        } else {
+          const matchedStamps = activeTalismansRef.current.filter(
+            (t) =>
+              t.tilePosition === data.newPosition &&
+              t.playerId !== data.playerId &&
+              t.expiresAt > now,
+          );
+          if (matchedStamps.length > 0) {
+            targetTile = data.newPosition;
+            ownerNames = Array.from(new Set(matchedStamps.map((t) => t.username)));
+          }
+        }
+
+        if (targetTile !== null && ownerNames.length > 0) {
+          const moveKey = `${data.playerId}:${targetTile}:${data.rollCount ?? now}`;
+          if (lastTriggeredMoveKeyRef.current !== moveKey) {
+            lastTriggeredMoveKeyRef.current = moveKey;
+            setTalismanBursts((prev) => ({
+              ...prev,
+              [targetTile]: (prev[targetTile] || 0) + 1,
+            }));
+            playTalismanTriggerSound();
+            const toastId = `${now}-${Math.random()}`;
+            setLiveToast({
+              id: toastId,
+              message: `Bùa của ${ownerNames.join(', ')} linh nghiệm lên ${victimName} rồi!`,
+              type: 'warning',
+            });
+            if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+            toastTimerRef.current = setTimeout(() => {
+              setLiveToast(null);
+            }, 3200);
+          }
+        }
+      }
+
+      // Vừa đổ đôi thoát tù: giữ nguyên lượt tại ô 10 để người chơi lắc tiếp mới di chuyển
+      if (data.rolledDoubleToGetOutOfJail) {
+        setShowJailOptions(false);
+        setWaitingForAction(false);
+        setCurrentTurnId(data.playerId);
+        return;
+      }
 
       const isPropertyCell =
         data.landedCell &&
@@ -1127,7 +1554,13 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
           const playerName = playersRef.current.find(p => p.id === data.playerId)?.user?.username || 'Ai đó';
           pushEventLog(`${playerName} vừa bị bắt vào tù!`, 'error');
           if (data.nextTurnId) {
-            setCurrentTurnId(data.nextTurnId);
+            if (data.talismansCleared) {
+        setActiveTalismans([]);
+        setTalismanBursts({});
+        setHasUsedTalismanThisTurn(false);
+      }
+
+      setCurrentTurnId(data.nextTurnId);
       setIsPawnAnimating(false);
             setWaitingForAction(false);
             if (data.playerId === currentPlayerId && data.nextTurnId !== currentPlayerId) {
@@ -1156,7 +1589,13 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
             }
           }
           if (data.nextTurnId) {
-            setCurrentTurnId(data.nextTurnId);
+            if (data.talismansCleared) {
+        setActiveTalismans([]);
+        setTalismanBursts({});
+        setHasUsedTalismanThisTurn(false);
+      }
+
+      setCurrentTurnId(data.nextTurnId);
       setIsPawnAnimating(false);
             setWaitingForAction(false); // Quan trọng để mở khóa nút tung xúc xắc hoặc cho phép chuyển turn
             if (data.playerId === currentPlayerId && data.nextTurnId !== currentPlayerId) {
@@ -1166,7 +1605,13 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
         }
       } else {
         if (data.nextTurnId) {
-          setCurrentTurnId(data.nextTurnId);
+          if (data.talismansCleared) {
+        setActiveTalismans([]);
+        setTalismanBursts({});
+        setHasUsedTalismanThisTurn(false);
+      }
+
+      setCurrentTurnId(data.nextTurnId);
       setIsPawnAnimating(false);
           setWaitingForAction(false);
           if (data.playerId === currentPlayerId && data.nextTurnId !== currentPlayerId) {
@@ -1321,18 +1766,58 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
   }, [currentPlayerId]);
 
   useEffect(() => {
-    if (!inspectedCell) return;
+    if (!inspectedCell && interactionMode === 'idle') return;
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setInspectedCell(null);
+      if (e.key === 'Escape') {
+        if (interactionMode !== 'idle') {
+          setInteractionMode('idle');
+          return;
+        }
+        setInspectedCell(null);
+      }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [inspectedCell]);
+  }, [inspectedCell, interactionMode]);
+
+  const isJailModalOpen =
+    showJailOptions &&
+    currentTurnId === currentPlayerId &&
+    !isSpectator &&
+    (currentTurnPlayer?.jailTurns ?? 0) > 0;
+
+  const activeMinimizableModal: { key: string; label: string } | null = isAuctionModalOpen
+    ? { key: `auction-${auctionData?.position ?? ''}`, label: 'Phiên đấu giá' }
+    : activeCard
+      ? {
+          key: `card-${activeCard.type}-${activeCard.id ?? activeCard.text ?? ''}`,
+          label: activeCard.type === 'CHANCE' ? 'Thẻ Cơ Hội' : 'Thẻ Khí Vận',
+        }
+      : utilityRollPending || utilityRollResult
+        ? {
+            key: `utility-${utilityRollPending?.position ?? utilityRollResult?.position ?? ''}`,
+            label: 'Tiền Điện / Nước',
+          }
+        : taxPopup
+          ? { key: `tax-${taxPopup.title}-${taxPopup.amount}`, label: taxPopup.title }
+          : isJailModalOpen
+            ? { key: `jail-${currentTurnId ?? ''}`, label: 'Đang ở tù' }
+            : currentLandedCell
+              ? {
+                  key: `property-${currentLandedCell.position}-${currentPropertyOwnerId ?? 'sale'}`,
+                  label: currentLandedCell.name || 'Chi tiết ô đất',
+                }
+              : null;
+
+  const activeModalKey = activeMinimizableModal?.key ?? null;
+  useEffect(() => {
+    setIsModalMinimized(false);
+  }, [activeModalKey]);
 
   const hasPrimaryModalOpen =
     !!currentLandedCell ||
     !!activeCard ||
-    showJailOptions ||
+    isJailModalOpen ||
     !!taxPopup ||
     !!utilityRollPending ||
     !!utilityRollResult ||
@@ -1341,8 +1826,124 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
     isGameOver ||
     !!dice3DData?.isOpen;
 
+  const isPrimaryModalVisible = hasPrimaryModalOpen && !isModalMinimized;
+
+  useEffect(() => {
+    if (isPrimaryModalVisible && interactionMode !== 'idle') {
+      setInteractionMode('idle');
+    }
+  }, [isPrimaryModalVisible, interactionMode]);
+
+  const myUsername = myPlayer?.user?.username || 'Người chơi';
+
+  const handlePlaceTalismanOnTile = useCallback(
+    async (tilePosition: number) => {
+      if (isSpectator) return;
+      setInteractionMode('idle');
+      if (currentTurnId === currentPlayerId) {
+        showInteractionFeedback('Chỉ được dán bùa trong lượt người chơi khác!');
+        return;
+      }
+      if (hasUsedTalismanThisTurn) {
+        showInteractionFeedback(
+          'Bạn đã dán bùa ở lượt này rồi, sang người mới sẽ hồi lại!',
+        );
+        return;
+      }
+      const res = await socketService.placeTalisman(
+        testSessionId,
+        currentPlayerId,
+        myUsername,
+        tilePosition,
+      );
+      if (!res.ok) {
+        showInteractionFeedback(res.error || 'Chưa thể dán bùa lúc này.');
+      } else {
+        setHasUsedTalismanThisTurn(true);
+      }
+    },
+    [
+      isSpectator,
+      currentTurnId,
+      currentPlayerId,
+      hasUsedTalismanThisTurn,
+      testSessionId,
+      myUsername,
+      showInteractionFeedback,
+    ],
+  );
+
+  const handleThrowItemAtTarget = useCallback(
+    async (targetPlayerId: string) => {
+      if (
+        isSpectator ||
+        !targetPlayerId ||
+        targetPlayerId === currentPlayerId
+      ) {
+        return;
+      }
+      const now = Date.now();
+      if (throwCooldownUntilRef.current > now) {
+        return;
+      }
+      const res = await socketService.throwItem(
+        testSessionId,
+        currentPlayerId,
+        myUsername,
+        targetPlayerId,
+        selectedThrowItem,
+      );
+      if (!res.ok) {
+        showInteractionFeedback(res.error || 'Chưa thể ném vật phẩm lúc này.');
+      } else {
+        const committedAt = Date.now();
+        throwCooldownUntilRef.current = committedAt + 1000;
+        setIsThrowCoolingDown(true);
+        setThrowCooldownCycleKey((k) => k + 1);
+        if (throwCooldownTimerRef.current) {
+          clearTimeout(throwCooldownTimerRef.current);
+        }
+        throwCooldownTimerRef.current = setTimeout(() => {
+          setIsThrowCoolingDown(false);
+        }, 1000);
+      }
+    },
+    [
+      isSpectator,
+      currentPlayerId,
+      testSessionId,
+      myUsername,
+      selectedThrowItem,
+      showInteractionFeedback,
+    ],
+  );
+
+  const handleProjectileArrive = useCallback((flight: ProjectileFlight) => {
+    setActiveProjectiles((prev) => prev.filter((f) => f.id !== flight.id));
+    playItemImpactSound(flight.item);
+    setPawnHits((prev) => ({
+      ...prev,
+      [flight.targetPlayerId]: {
+        tick: (prev[flight.targetPlayerId]?.tick || 0) + 1,
+        item: flight.item,
+      },
+    }));
+    const impactEntry: ImpactVfx = {
+      id: flight.id,
+      targetPlayerId: flight.targetPlayerId,
+      item: flight.item,
+    };
+    setActiveImpacts((prev) => [...prev.slice(-7), impactEntry]);
+
+    const ttlMs = flight.item === 'tomato' ? 2550 : 1150;
+    const cleanupTimer = setTimeout(() => {
+      setActiveImpacts((prev) => prev.filter((imp) => imp.id !== flight.id));
+    }, ttlMs);
+    impactTimersRef.current.push(cleanupTimer);
+  }, []);
+
   const hasBlockingModal = Boolean(
-    hasPrimaryModalOpen || isRolling || isPawnAnimating || inspectedCell
+    isPrimaryModalVisible || isRolling || isPawnAnimating || inspectedCell
   );
 
   const getCellOwnershipInfo = (position: number) => {
@@ -1397,6 +1998,9 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
     const mult = utilCount >= 2 ? 10 : 4;
     return { label: `Tiền tô: ${mult}× xúc xắc (${utilCount} công ty)`, highlightRow: mult };
   };
+
+  // Tạm ẩn nút Công cụ test (Dev Tools); đổi thành true khi cần mở lại để kiểm thử
+  const showDevToolsButton = false;
 
   return (
     <div className="fixed inset-0 h-dvh w-screen bg-sky-island overflow-hidden flex items-center justify-center text-slate-900 font-sans select-none">
@@ -1459,15 +2063,34 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
             rotX={rotX}
             rotZ={rotZ}
             pendingDicePlayerId={dice3DData?.isOpen ? dice3DData.moveData?.playerId ?? null : null}
+            highlightedPosition={hoveredAssetPos}
+            speechBubbles={speechBubbles}
+            talismans={activeTalismans}
+            talismanBursts={talismanBursts}
+            projectiles={activeProjectiles}
+            impacts={activeImpacts}
+            pawnHits={pawnHits}
+            isSelectingTalismanTile={interactionMode === 'talisman'}
+            isSelectingThrowTarget={interactionMode === 'throw'}
+            currentPlayerId={currentPlayerId}
+            onPawnTargetClick={(targetId) => {
+              void handleThrowItemAtTarget(targetId);
+            }}
+            onProjectileArrive={handleProjectileArrive}
             onCellHover={(pos, x, y) => {
-              if (pos === null || isDraggingBoard || hasPrimaryModalOpen) {
+              if (pos === null || isDraggingBoard || isPrimaryModalVisible) {
                 setHoveredCell(null);
               } else {
                 setHoveredCell({ position: pos, x, y });
               }
             }}
             onCellClick={(pos) => {
-              if (hasPrimaryModalOpen) return;
+              if (isPrimaryModalVisible) return;
+              if (interactionMode === 'talisman') {
+                setHoveredCell(null);
+                void handlePlaceTalismanOnTile(pos);
+                return;
+              }
               const cell = boardData.find((c) => c.position === pos);
               if (cell) {
                 setHoveredCell(null);
@@ -1593,15 +2216,17 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
       <div className="absolute top-5 right-6 bottom-5 w-80 z-40 flex flex-col gap-3 pointer-events-none">
         {/* 1. Thanh hành động phòng + Menu Dev Tools thu gọn */}
         <div className="flex items-center justify-end gap-2 pointer-events-auto relative shrink-0">
-          <button
-            onClick={() => setShowDevTools((prev) => !prev)}
-            className={`btn-3d-base p-2 text-xs rounded-2xl ${
-              showDevTools ? 'btn-3d-gold' : 'btn-3d-slate'
-            }`}
-            title="Công cụ test (Dev Tools)"
-          >
-            <Wrench className="w-4 h-4" />
-          </button>
+          {showDevToolsButton && (
+            <button
+              onClick={() => setShowDevTools((prev) => !prev)}
+              className={`btn-3d-base p-2 text-xs rounded-2xl ${
+                showDevTools ? 'btn-3d-gold' : 'btn-3d-slate'
+              }`}
+              title="Công cụ test (Dev Tools)"
+            >
+              <Wrench className="w-4 h-4" />
+            </button>
+          )}
 
           {!isSpectator && (
             <button
@@ -1634,7 +2259,7 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
           </button>
 
           {/* Popover Dev Tools thả xuống gọn gàng */}
-          {showDevTools && (
+          {showDevToolsButton && showDevTools && (
             <div className="absolute top-12 right-0 w-56 bg-modal-tactile rounded-2xl p-3 flex flex-col gap-2 z-50">
               <div className="text-[10px] font-extrabold uppercase tracking-widest text-slate-500 px-1">
                 Công cụ kiểm thử
@@ -1723,7 +2348,18 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
                     return (
                       <div
                         key={prop.position}
-                        className={`bg-inset-well rounded-xl p-3 flex flex-col gap-2 border-l-4 ${
+                        onMouseEnter={() => setHoveredAssetPos(prop.position)}
+                        onMouseLeave={() =>
+                          setHoveredAssetPos((prev) => (prev === prop.position ? null : prev))
+                        }
+                        onClick={() => {
+                          setHoveredCell(null);
+                          setInspectedCell(cellDef);
+                        }}
+                        title="Nhấn để xem chi tiết ô đất"
+                        className={`bg-inset-well hover:bg-[#efe6d5] rounded-xl p-3 flex flex-col gap-2 border-l-4 cursor-pointer transition-colors ${
+                          hoveredAssetPos === prop.position ? 'ring-2 ring-amber-400/80' : ''
+                        } ${
                           isMortgaged ? 'border-l-red-600 opacity-75' : 'border-l-emerald-600'
                         }`}
                       >
@@ -1754,9 +2390,10 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
                           </div>
                           {isMortgaged ? (
                             <button
-                              onClick={() =>
-                                socketService.unmortgageProperty(testSessionId, currentPlayerId, prop.position)
-                              }
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                socketService.unmortgageProperty(testSessionId, currentPlayerId, prop.position);
+                              }}
                               disabled={myBalance < unmortgageCost || !isMyTurn || remainingCooldownRolls > 0}
                               title={
                                 remainingCooldownRolls > 0
@@ -1771,12 +2408,25 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
                             </button>
                           ) : (
                             <button
-                              onClick={() =>
-                                socketService.mortgageProperty(testSessionId, currentPlayerId, prop.position)
-                              }
-                              disabled={hasHouses || !isMyTurn}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (
+                                  hasHouses &&
+                                  !window.confirm(
+                                    `${cellDef.name} đang có nhà/khách sạn. Thế chấp sẽ dỡ bỏ toàn bộ nhà/khách sạn trên ô này. Bạn có chắc chắn muốn thế chấp?`
+                                  )
+                                ) {
+                                  return;
+                                }
+                                socketService.mortgageProperty(testSessionId, currentPlayerId, prop.position);
+                              }}
+                              disabled={!isMyTurn}
                               className="btn-3d-base btn-3d-ruby text-[11px] py-1.5 px-2.5 shrink-0"
-                              title={hasHouses ? 'Cần bán nhà/khách sạn trước' : 'Thế chấp nhận nửa giá'}
+                              title={
+                                hasHouses
+                                  ? 'Thế chấp nhận nửa giá (dỡ toàn bộ nhà/khách sạn)'
+                                  : 'Thế chấp nhận nửa giá'
+                              }
                             >
                               THẾ CHẤP +${mortgageValue}
                             </button>
@@ -1796,6 +2446,25 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
 
         {/* 3. Khối trạng thái lượt + Số dư của bạn + Nút Lắc Xúc Xắc */}
         <div className="flex flex-col gap-2.5 pointer-events-auto shrink-0">
+          {/* Menu tương tác xã hội (Dán bùa & Ném đồ) ngay phía trên panel Số dư */}
+          {!isSpectator && !isPrimaryModalVisible && !isGameOver && (
+            <SocialInteractionBar
+              mode={interactionMode}
+              selectedItem={selectedThrowItem}
+              players={players}
+              currentPlayerId={currentPlayerId}
+              isMyTurn={currentTurnId === currentPlayerId}
+              hasUsedTalismanThisTurn={hasUsedTalismanThisTurn}
+              isThrowCoolingDown={isThrowCoolingDown}
+              throwCooldownCycleKey={throwCooldownCycleKey}
+              feedbackMsg={interactionFeedback}
+              onToggleMode={(nextMode) => setInteractionMode(nextMode)}
+              onSelectItem={(item) => setSelectedThrowItem(item)}
+              onThrowAtTarget={(targetId) => {
+                void handleThrowItemAtTarget(targetId);
+              }}
+            />
+          )}
           <div className="bg-panel-tactile rounded-2xl px-4 py-3.5 flex items-center justify-between text-slate-900">
             <div className="min-w-0">
               <div className="text-slate-500 font-bold text-[11px] uppercase tracking-widest flex items-center gap-1.5">
@@ -1871,7 +2540,18 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
             </div>
           )}
 
-          {!isSpectator && (
+          {isModalMinimized && activeMinimizableModal ? (
+            <button
+              type="button"
+              onClick={() => setIsModalMinimized(false)}
+              className="btn-3d-base btn-3d-gold w-full py-4 px-4 text-sm tracking-wider flex items-center justify-center gap-2"
+            >
+              <Maximize2 className="w-5 h-5 shrink-0" />
+              <span className="truncate">
+                MỞ LẠI: {activeMinimizableModal.label.toUpperCase()}
+              </span>
+            </button>
+          ) : !isSpectator ? (
             <button
               onClick={handleRollDice}
               disabled={!canRoll || (currentTurnId === currentPlayerId && myBalance < 0)}
@@ -1903,22 +2583,47 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
                 </>
               )}
             </button>
-          )}
+          ) : null}
         </div>
       </div>
 
       {/* ── Utility Roll Modal (Tiền Điện / Nước) ───────────────────────────── */}
-      <UtilityRollModal
-        pending={utilityRollPending}
-        result={utilityRollResult}
-        isMyTurn={currentTurnId === currentPlayerId && !isSpectator}
-        currentTurnName={currentTurnName}
-        onRoll={handleRollUtility}
-        onComplete={() => {
-          setUtilityRollResult(null);
-          commitTurn();
-        }}
-      />
+      {(() => {
+        const utilityPos = utilityRollPending?.position ?? utilityRollResult?.position ?? null;
+        const resolvedOwner =
+          players.find((p) => p.id === (utilityRollResult?.ownerId ?? currentPropertyOwnerId)) ||
+          (utilityPos !== null
+            ? players.find((p) =>
+                (p.properties || []).some((prop: any) => prop.position === utilityPos),
+              )
+            : null);
+        const utilityOwnerName =
+          utilityRollResult?.ownerName || resolvedOwner?.user?.username || null;
+        const utilityCellName =
+          utilityRollResult?.cellName ||
+          (utilityPos !== null
+            ? boardData.find((c) => c.position === utilityPos)?.name || null
+            : null);
+
+        return (
+          <UtilityRollModal
+            pending={utilityRollPending}
+            result={utilityRollResult}
+            isMyTurn={currentTurnId === currentPlayerId && !isSpectator}
+            currentTurnName={currentTurnName}
+            ownerName={utilityOwnerName}
+            cellName={utilityCellName}
+            isOwnerMe={Boolean(resolvedOwner?.id && resolvedOwner.id === currentPlayerId)}
+            hidden={isModalMinimized}
+            onMinimize={() => setIsModalMinimized(true)}
+            onRoll={handleRollUtility}
+            onComplete={() => {
+              setUtilityRollResult(null);
+              commitTurn();
+            }}
+          />
+        );
+      })()}
 
       {/* ── Card Modal (3D Curved Flight & Flip + Perspective-aware Meme) ──── */}
       {activeCard && (() => {
@@ -1957,6 +2662,7 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
             key={cardKey}
             cardType={cardType}
             originRef={cardType === 'CHANCE' ? chanceDeckRef : chestDeckRef}
+            hidden={isModalMinimized}
           >
             <div className="bg-modal-tactile rounded-2xl w-full overflow-hidden text-center relative">
               <div
@@ -1976,6 +2682,31 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
               </div>
 
               <div className="p-5 space-y-3.5">
+                <div className="flex items-center justify-between gap-2 -mt-1">
+                  <span className="text-slate-500 font-bold text-xs uppercase tracking-widest">
+                    {cardType === 'CHANCE' ? 'Sự kiện Cơ Hội' : 'Sự kiện Khí Vận'}
+                  </span>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setIsModalMinimized(true)}
+                      title="Thu gọn để xem bàn cờ"
+                      className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-600 hover:text-slate-900 hover:bg-[#efe7d6] transition-colors cursor-pointer"
+                    >
+                      <Minimize2 className="w-4 h-4" />
+                    </button>
+                    {currentTurnId === currentPlayerId && !isSpectator && (
+                      <button
+                        type="button"
+                        onClick={handleAcknowledgeCard}
+                        title="Xác nhận thẻ và tiếp tục"
+                        className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-600 hover:text-slate-900 hover:bg-[#efe7d6] transition-colors cursor-pointer"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
+                </div>
                 {showMemeImg && (
                   <img
                     src={reaction.imageSrc}
@@ -2026,53 +2757,102 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
       })()}
 
       {/* ── Tax Deduction Modal (Thuế Thu Nhập / Thuế Xa Xỉ) ───────────────── */}
-      {taxPopup && (
-        <div className="absolute inset-0 z-[105] flex items-center justify-center bg-slate-950/60 backdrop-blur-sm p-4">
-          <div className="bg-modal-tactile rounded-2xl max-w-sm w-full overflow-hidden text-center relative">
-            <div className="bg-red-600 px-5 py-3.5 border-b-2 border-slate-900 text-white font-display font-extrabold text-xl uppercase tracking-wide flex items-center justify-center gap-2">
-              <Coins className="w-6 h-6 text-amber-300" /> {taxPopup.title}
-            </div>
-            <div className="p-6">
-              <img
-                src="/images/cry-2.jpeg"
-                alt="Nộp thuế"
-                className="w-32 h-32 object-contain mx-auto -mt-1 mb-3 rounded-xl select-none pointer-events-none drop-shadow-[0_4px_0_rgba(15,23,42,0.16)]"
-              />
-              <div className="bg-red-100 border-2 border-red-400 rounded-2xl p-4 text-center shadow-inner mb-5">
-                <div className="text-red-700 text-xs font-bold uppercase tracking-wider mb-1">Số tiền thuế phải nộp</div>
-                <div className="text-red-600 font-display font-black text-3xl">-${taxPopup.amount}</div>
+      {taxPopup && (() => {
+        const handleConfirmTax = () => {
+          const next = taxPopup.nextTurnId;
+          setTaxPopup(null);
+          setWaitingForAction(false);
+          if (next) {
+            setCurrentTurnId(next);
+            if (next !== currentPlayerId) {
+              socketService.endTurn(testSessionId, next);
+            }
+          }
+        };
+
+        return (
+          <div
+            className={`absolute inset-0 z-[105] items-center justify-center bg-slate-950/60 backdrop-blur-sm p-4 ${
+              isModalMinimized ? 'hidden' : 'flex'
+            }`}
+          >
+            <div className="bg-modal-tactile rounded-2xl max-w-sm w-full overflow-hidden text-center relative">
+              <div className="bg-red-600 px-5 py-3.5 border-b-2 border-slate-900 text-white font-display font-extrabold text-xl uppercase tracking-wide flex items-center justify-center gap-2">
+                <Coins className="w-6 h-6 text-amber-300 shrink-0" />
+                <span className="truncate">{taxPopup.title}</span>
               </div>
-              <button
-                onClick={() => {
-                  const next = taxPopup.nextTurnId;
-                  setTaxPopup(null);
-                  setWaitingForAction(false);
-                  if (next) {
-                    setCurrentTurnId(next);
-                    if (next !== currentPlayerId) {
-                      socketService.endTurn(testSessionId, next);
-                    }
-                  }
-                }}
-                className="btn-3d-base btn-3d-ruby w-full py-3.5 text-base flex items-center justify-center gap-2"
-              >
-                <Check className="w-5 h-5" /> ĐÃ HIỂU, ĐÓNG LƯỢT
-              </button>
+              <div className="p-6">
+                <div className="flex items-center justify-between gap-2 -mt-2 mb-2">
+                  <span className="text-slate-500 font-bold text-xs uppercase tracking-widest">
+                    Nghĩa vụ thuế
+                  </span>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setIsModalMinimized(true)}
+                      title="Thu gọn để xem bàn cờ"
+                      className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-600 hover:text-slate-900 hover:bg-[#efe7d6] transition-colors cursor-pointer"
+                    >
+                      <Minimize2 className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleConfirmTax}
+                      title="Xác nhận nộp thuế và đóng lượt"
+                      className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-600 hover:text-slate-900 hover:bg-[#efe7d6] transition-colors cursor-pointer"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+                <img
+                  src="/images/cry.jpg"
+                  alt="Nộp thuế"
+                  className="w-32 h-32 object-contain mx-auto -mt-1 mb-3 rounded-xl select-none pointer-events-none drop-shadow-[0_4px_0_rgba(15,23,42,0.16)]"
+                />
+                <div className="bg-red-100 border-2 border-red-400 rounded-2xl p-4 text-center shadow-inner mb-5">
+                  <div className="text-red-700 text-xs font-bold uppercase tracking-wider mb-1">Số tiền thuế phải nộp</div>
+                  <div className="text-red-600 font-display font-black text-3xl">-${taxPopup.amount}</div>
+                </div>
+                <button
+                  onClick={handleConfirmTax}
+                  className="btn-3d-base btn-3d-ruby w-full py-3.5 text-base flex items-center justify-center gap-2"
+                >
+                  <Check className="w-5 h-5" /> ĐÃ HIỂU, ĐÓNG LƯỢT
+                </button>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* ── Jail Options Modal ────────────────────────────────────────────── */}
-      {showJailOptions && currentTurnId === currentPlayerId && !isSpectator && (currentTurnPlayer?.jailTurns ?? 0) > 0 && (
-        <div className="absolute inset-0 z-[100] flex items-center justify-center bg-slate-950/60 backdrop-blur-sm p-4">
+      {isJailModalOpen && (
+        <div
+          className={`absolute inset-0 z-[100] items-center justify-center bg-slate-950/60 backdrop-blur-sm p-4 ${
+            isModalMinimized ? 'hidden' : 'flex'
+          }`}
+        >
           <div className="bg-modal-tactile rounded-2xl max-w-sm w-full overflow-hidden text-center relative">
             <div className="bg-red-600 px-5 py-3.5 border-b-2 border-slate-900 text-white font-display font-extrabold text-xl uppercase tracking-wide flex items-center justify-center gap-2">
               <ShieldAlert className="w-6 h-6 text-white" /> ĐANG Ở TÙ!
             </div>
-            <div className="px-6 pt-5 pb-2 flex flex-col items-center">
+            <div className="px-6 pt-4 pb-2 flex flex-col items-center">
+              <div className="w-full flex items-center justify-between gap-2 mb-1">
+                <span className="text-slate-500 font-bold text-xs uppercase tracking-widest">
+                  Lượt trong tù
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setIsModalMinimized(true)}
+                  title="Thu gọn để xem bàn cờ"
+                  className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-600 hover:text-slate-900 hover:bg-[#efe7d6] transition-colors cursor-pointer shrink-0"
+                >
+                  <Minimize2 className="w-4 h-4" />
+                </button>
+              </div>
               <img
-                src="/images/cry-1.jpeg"
+                src="/images/jail.jpg"
                 alt="Đang ở tù"
                 className="w-32 h-32 object-contain -mt-1 mb-2 rounded-xl select-none pointer-events-none drop-shadow-[0_4px_0_rgba(15,23,42,0.16)]"
               />
@@ -2131,9 +2911,210 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
             : 0;
 
         const isDetailsExpanded = showPropertyDetails || (isOpponentLand && rentPaidThisTurn > 0);
+        const isMyActionTurn = currentTurnId === currentPlayerId && !isSpectator;
+
+        // Xác định handler đóng nhanh (X) chỉ cho các trường hợp KHÔNG có lựa chọn nhánh
+        const quickCloseHandler = !isMyActionTurn
+          ? null
+          : isOpponentLand
+            ? handleAcknowledgeRent
+            : isMyLand && (['RAILROAD', 'UTILITY'].includes(cell.type) || (details?.hotels || 0) > 0)
+              ? handleSkipUpgrade
+              : null;
+
+        // Tính chi phí dự kiến để hiển thị badge Số dư & Số dư còn lại khi Mua đất / Nâng cấp / Chuộc đất
+        const projectedActionCost: { label: string; cost: number } | null = !isMyActionTurn
+          ? null
+          : isForSale
+            ? { label: 'Sau khi mua', cost: cell.price ?? 0 }
+            : isMyLand && cell.type === 'PROPERTY' && details?.isMortgaged
+              ? { label: 'Sau khi chuộc', cost: unmortgageCost }
+              : isMyLand && cell.type === 'PROPERTY' && !details?.isMortgaged && (details?.hotels || 0) === 0
+                ? { label: 'Sau khi xây', cost: cell.housePrice || 50 }
+                : null;
+        const projectedRemainingBalance = projectedActionCost
+          ? currentTurnBalance - projectedActionCost.cost
+          : null;
+
+        // ── Popup nộp tiền tô (đất đối thủ, không thế chấp): bố cục tối giản, meme khóc làm điểm nhấn ──
+        const isRentDue = isOpponentLand && !details?.isMortgaged && rentPaidThisTurn > 0;
+        if (isRentDue) {
+          const rentOwner = players.find((p) => p.id === ownerId) ?? null;
+          const rentProperty = (rentOwner?.properties || []).find((pr: any) => pr.position === cell.position) ?? null;
+          const tierRaw = getCurrentRentInfo(cell, rentOwner, rentProperty).label;
+          const tierParen = tierRaw.match(/\(([^)]+)\)/)?.[1];
+          const tierLabel =
+            cell.type === 'RAILROAD'
+              ? (tierParen ? tierParen.replace(/ga$/i, 'Ga tàu') : 'Ga tàu')
+              : cell.type === 'UTILITY'
+                ? (tierParen ? `Tiện ích · ${tierParen}` : 'Tiện ích')
+                : (tierParen ?? 'Tô gốc');
+          const balanceAfterRent = currentTurnBalance - rentPaidThisTurn;
+
+          const detailRows: Array<{ label: string; value: number | undefined; accent?: boolean }> =
+            cell.type === 'PROPERTY'
+              ? [
+                  { label: 'Tô gốc', value: cell.baseRent },
+                  { label: 'Đủ bộ màu', value: cell.rentWithColorSet },
+                  { label: '1 nhà', value: cell.rent1House },
+                  { label: '2 nhà', value: cell.rent2Houses },
+                  { label: '3 nhà', value: cell.rent3Houses },
+                  { label: '4 nhà', value: cell.rent4Houses },
+                  { label: 'Khách sạn', value: cell.rentHotel },
+                ]
+              : cell.type === 'RAILROAD'
+                ? [
+                    { label: '1 ga tàu', value: 25 },
+                    { label: '2 ga tàu', value: 50 },
+                    { label: '3 ga tàu', value: 100 },
+                    { label: '4 ga tàu', value: 200 },
+                  ]
+                : [
+                    { label: '1 công ty (× xúc xắc)', value: 4 },
+                    { label: '2 công ty (× xúc xắc)', value: 10 },
+                  ];
+
+          return (
+            <div
+              className={`absolute inset-0 z-[100] items-center justify-center bg-slate-950/60 backdrop-blur-sm p-4 ${
+                isModalMinimized ? 'hidden' : 'flex'
+              }`}
+            >
+              <div className="bg-modal-tactile rounded-2xl w-full max-w-sm overflow-hidden relative">
+                {colorBar && <div className={`h-4 w-full ${colorBar} border-b-2 border-slate-900`} />}
+
+                <div className="px-6 pt-4 pb-6 space-y-3">
+                  {/* Header mảnh: nhãn loại ô + thu gọn + đóng */}
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-slate-500 font-bold text-xs uppercase tracking-widest flex items-center gap-1 min-w-0">
+                      {cell.type === 'UTILITY' ? <><Zap className="w-3.5 h-3.5 text-amber-500 inline shrink-0" /> Công Ty Tiện Ích</> : cell.type === 'RAILROAD' ? <><Train className="w-3.5 h-3.5 text-cyan-600 inline shrink-0" /> Ga Tàu</> : <><Building2 className="w-3.5 h-3.5 text-emerald-600 inline shrink-0" /> Khu Đất</>}
+                      {colorLabel && <span className="ml-2 text-slate-400 truncate">· {colorLabel}</span>}
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0 -mr-1">
+                      <button
+                        type="button"
+                        onClick={() => setIsModalMinimized(true)}
+                        title="Thu gọn để xem bàn cờ"
+                        className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-600 hover:text-slate-900 hover:bg-[#efe7d6] transition-colors cursor-pointer"
+                      >
+                        <Minimize2 className="w-4 h-4" />
+                      </button>
+                      {quickCloseHandler && (
+                        <button
+                          type="button"
+                          onClick={quickCloseHandler}
+                          title="Xác nhận và đóng lượt"
+                          className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-600 hover:text-slate-900 hover:bg-[#efe7d6] transition-colors cursor-pointer"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Meme khóc làm điểm nhấn chính */}
+                  <div className="flex justify-center">
+                    <img
+                      src="/images/cry.jpg"
+                      alt="Bị thu tô"
+                      className="animate-meme-bounce w-48 h-36 object-cover rounded-2xl shadow-[0_6px_14px_rgba(15,23,42,0.22)] select-none pointer-events-none"
+                    />
+                  </div>
+
+                  {/* Thông tin cốt lõi */}
+                  <div className="text-center space-y-1">
+                    <div className="font-display font-black text-2xl text-amber-600 drop-shadow-sm truncate">{cell.name}</div>
+                    <div className="text-sm font-bold text-slate-600">
+                      Nộp tô cho <span className="text-red-600">{ownerName}</span>
+                    </div>
+                    <div>
+                      <span className="inline-block px-2.5 py-0.5 rounded-full bg-[#efe7d6] text-slate-600 text-[10px] font-extrabold uppercase tracking-wider">
+                        {tierLabel}
+                      </span>
+                    </div>
+                    <div className="font-display font-black text-5xl leading-tight text-red-700 pt-1">
+                      -${rentPaidThisTurn.toLocaleString()}
+                    </div>
+                    <div className="text-xs font-bold text-slate-500 flex items-center justify-center gap-1">
+                      <Wallet className="w-3.5 h-3.5 text-slate-400" />
+                      Số dư còn lại sau khi nộp:{' '}
+                      <strong className={`font-display font-black ${balanceAfterRent >= 0 ? 'text-slate-800' : 'text-red-600'}`}>
+                        ${balanceAfterRent.toLocaleString()}
+                      </strong>
+                    </div>
+                  </div>
+
+                  {/* Toggle chi tiết (ẩn mặc định) */}
+                  <div>
+                    <button
+                      type="button"
+                      onClick={() => setShowPropertyDetails(!showPropertyDetails)}
+                      className="mx-auto flex items-center gap-1 px-3 py-1 rounded-lg text-xs font-bold text-slate-500 hover:text-slate-800 hover:bg-[#efe7d6] transition-colors cursor-pointer"
+                    >
+                      {showPropertyDetails ? (
+                        <><ChevronUp className="w-3.5 h-3.5" /> Ẩn chi tiết</>
+                      ) : (
+                        <><ChevronDown className="w-3.5 h-3.5" /> Xem chi tiết bảng tô</>
+                      )}
+                    </button>
+
+                    {showPropertyDetails && (
+                      <div className="mt-2 bg-inset-well rounded-xl px-3.5 py-2.5 text-xs">
+                        <div className="flex justify-between items-center pb-1.5 mb-1 border-b border-dashed border-[#d6cbb5]">
+                          <span className="text-slate-500 font-bold uppercase tracking-wider">Giá niêm yết</span>
+                          <span className="font-display font-black text-emerald-700 text-base">${cell.price}</span>
+                        </div>
+                        {detailRows
+                          .filter((row) => row.value !== undefined)
+                          .map((row) => {
+                            const isHit = row.value === rentPaidThisTurn;
+                            return (
+                              <div
+                                key={row.label}
+                                className={`flex justify-between items-center py-0.5 px-1.5 rounded-md ${
+                                  isHit ? 'bg-red-100 text-red-700 font-black' : 'text-slate-700 font-semibold'
+                                }`}
+                              >
+                                <span>{row.label}</span>
+                                <span className="font-display font-black">${row.value}</span>
+                              </div>
+                            );
+                          })}
+                        {cell.type === 'PROPERTY' && (
+                          <div className="flex justify-between items-center pt-1.5 mt-1 border-t border-dashed border-[#d6cbb5] text-slate-500 font-semibold">
+                            <span>Giá xây nhà</span>
+                            <span className="font-display font-black text-amber-700">${cell.housePrice || 50}</span>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Nút hành động chính */}
+                  {currentTurnId === currentPlayerId && !isSpectator ? (
+                    <button
+                      onClick={handleAcknowledgeRent}
+                      className="btn-3d-base btn-3d-ruby w-full py-4 text-base flex items-center justify-center gap-2"
+                    >
+                      <Check className="w-5 h-5 text-white" /> ĐÃ HIỂU, ĐÓNG LƯỢT
+                    </button>
+                  ) : (
+                    <div className="text-slate-500 italic text-center text-xs font-medium">
+                      Đang chờ {currentTurnName} trả tiền...
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          );
+        }
 
         return (
-          <div className="absolute inset-0 z-[100] flex items-center justify-center bg-slate-950/60 backdrop-blur-sm p-4">
+          <div
+            className={`absolute inset-0 z-[100] items-center justify-center bg-slate-950/60 backdrop-blur-sm p-4 ${
+              isModalMinimized ? 'hidden' : 'flex'
+            }`}
+          >
             <div
               className={`bg-modal-tactile rounded-2xl w-full overflow-hidden relative transition-all duration-200 ${
                 isDetailsExpanded ? 'max-w-lg' : 'max-w-sm'
@@ -2145,11 +3126,33 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
               <div className="p-6 space-y-4">
                 {/* Header */}
                 <div>
-                  <div className="text-slate-500 font-bold text-xs uppercase tracking-widest mb-1 flex items-center gap-1">
-                    {cell.type === 'UTILITY' ? <><Zap className="w-3.5 h-3.5 text-amber-500 inline" /> Công Ty Tiện Ích</> : cell.type === 'RAILROAD' ? <><Train className="w-3.5 h-3.5 text-cyan-600 inline" /> Ga Tàu</> : <><Building2 className="w-3.5 h-3.5 text-emerald-600 inline" /> Khu Đất</>}
-                    {colorLabel && <span className="ml-2 text-slate-400">· {colorLabel}</span>}
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <div className="text-slate-500 font-bold text-xs uppercase tracking-widest flex items-center gap-1 min-w-0">
+                      {cell.type === 'UTILITY' ? <><Zap className="w-3.5 h-3.5 text-amber-500 inline shrink-0" /> Công Ty Tiện Ích</> : cell.type === 'RAILROAD' ? <><Train className="w-3.5 h-3.5 text-cyan-600 inline shrink-0" /> Ga Tàu</> : <><Building2 className="w-3.5 h-3.5 text-emerald-600 inline shrink-0" /> Khu Đất</>}
+                      {colorLabel && <span className="ml-2 text-slate-400 truncate">· {colorLabel}</span>}
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0 -mr-1">
+                      <button
+                        type="button"
+                        onClick={() => setIsModalMinimized(true)}
+                        title="Thu gọn để xem bàn cờ"
+                        className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-600 hover:text-slate-900 hover:bg-[#efe7d6] transition-colors cursor-pointer"
+                      >
+                        <Minimize2 className="w-4 h-4" />
+                      </button>
+                      {quickCloseHandler && (
+                        <button
+                          type="button"
+                          onClick={quickCloseHandler}
+                          title="Xác nhận và đóng lượt"
+                          className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-600 hover:text-slate-900 hover:bg-[#efe7d6] transition-colors cursor-pointer"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      )}
+                    </div>
                   </div>
-                  <div className="font-display font-black text-2xl text-amber-600 drop-shadow-sm">{cell.name}</div>
+                  <div className="font-display font-black text-2xl text-amber-600 drop-shadow-sm truncate">{cell.name}</div>
                 </div>
 
                 {/* Owner */}
@@ -2333,7 +3336,7 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
                 {isOpponentLand && !details?.isMortgaged && rentPaidThisTurn > 0 && (
                   <div className="bg-red-50 border-2 border-red-400 rounded-2xl px-4 py-3 flex items-center justify-center gap-4">
                     <img
-                      src="/images/cry-2.jpeg"
+                      src="/images/cry.jpg"
                       alt="Bị thu tô"
                       className="w-16 h-16 rounded-xl object-cover border-2 border-red-300 shrink-0 select-none pointer-events-none"
                     />
@@ -2345,6 +3348,28 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
                         -${rentPaidThisTurn}
                       </div>
                     </div>
+                  </div>
+                )}
+
+                {/* Badge số dư hiện tại & số dư còn lại dự kiến khi Mua đất / Nâng cấp / Chuộc đất */}
+                {projectedActionCost && projectedRemainingBalance !== null && (
+                  <div className="bg-inset-well rounded-xl px-3.5 py-2 flex items-center justify-between gap-2 text-xs font-bold">
+                    <span className="flex items-center gap-1.5 text-slate-700">
+                      <Wallet className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                      <span>Số dư:</span>
+                      <strong className="font-display font-black text-slate-900">
+                        ${currentTurnBalance.toLocaleString()}
+                      </strong>
+                    </span>
+                    <span
+                      className={`px-2 py-0.5 rounded-lg border font-display font-black ${
+                        projectedRemainingBalance >= 0
+                          ? 'bg-emerald-100 border-emerald-500 text-emerald-800'
+                          : 'bg-red-100 border-red-400 text-red-700'
+                      }`}
+                    >
+                      {projectedActionCost.label}: {projectedRemainingBalance >= 0 ? `$${projectedRemainingBalance.toLocaleString()}` : `Thiếu $${Math.abs(projectedRemainingBalance).toLocaleString()}`}
+                    </span>
                   </div>
                 )}
 
@@ -2439,7 +3464,7 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
 
 
       {/* ── Floating Hover Tooltip (nằm ngoài không gian 3D để chữ luôn sắc nét) ── */}
-      {hoveredCell && !isDraggingBoard && !hasPrimaryModalOpen && (() => {
+      {hoveredCell && !isDraggingBoard && !isPrimaryModalVisible && (() => {
         const cell = boardData.find((c) => c.position === hoveredCell.position);
         if (!cell) return null;
         const { owner, property } = getCellOwnershipInfo(cell.position);
@@ -2487,7 +3512,7 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
       })()}
 
       {/* ── Inspected Cell Modal (Tra cứu chi tiết ô đất — tách biệt với Property Modal lượt đi) ── */}
-      {inspectedCell && !hasPrimaryModalOpen && (() => {
+      {inspectedCell && !isPrimaryModalVisible && (() => {
         const cell = inspectedCell;
         const { owner, property } = getCellOwnershipInfo(cell.position);
         const rentInfo = getCurrentRentInfo(cell, owner, property);
@@ -2515,27 +3540,30 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
               onClick={(e) => e.stopPropagation()}
             >
               {colorBar && <div className={`h-4 w-full ${colorBar} border-b-2 border-slate-900`} />}
-              <button
-                onClick={() => setInspectedCell(null)}
-                className="absolute top-3 right-3 w-8 h-8 rounded-full bg-white/90 border-2 border-slate-900 flex items-center justify-center text-slate-800 hover:bg-amber-100 cursor-pointer"
-                title="Đóng (Esc)"
-              >
-                <X className="w-4 h-4" />
-              </button>
 
               <div className="p-6 space-y-4">
                 <div>
-                  <div className="text-slate-500 font-bold text-xs uppercase tracking-widest mb-1 flex items-center gap-1">
-                    {cell.type === 'UTILITY' ? (
-                      <><Zap className="w-3.5 h-3.5 text-amber-500 inline" /> Công Ty Tiện Ích</>
-                    ) : cell.type === 'RAILROAD' ? (
-                      <><Train className="w-3.5 h-3.5 text-cyan-600 inline" /> Ga Tàu</>
-                    ) : cell.type === 'PROPERTY' ? (
-                      <><Building2 className="w-3.5 h-3.5 text-emerald-600 inline" /> Khu Đất</>
-                    ) : (
-                      <><Info className="w-3.5 h-3.5 text-sky-600 inline" /> Ô Đặc Biệt</>
-                    )}
-                    {colorLabel && <span className="ml-2 text-slate-400">· {colorLabel}</span>}
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <div className="text-slate-500 font-bold text-xs uppercase tracking-widest flex items-center gap-1 min-w-0">
+                      {cell.type === 'UTILITY' ? (
+                        <><Zap className="w-3.5 h-3.5 text-amber-500 inline shrink-0" /> Công Ty Tiện Ích</>
+                      ) : cell.type === 'RAILROAD' ? (
+                        <><Train className="w-3.5 h-3.5 text-cyan-600 inline shrink-0" /> Ga Tàu</>
+                      ) : cell.type === 'PROPERTY' ? (
+                        <><Building2 className="w-3.5 h-3.5 text-emerald-600 inline shrink-0" /> Khu Đất</>
+                      ) : (
+                        <><Info className="w-3.5 h-3.5 text-sky-600 inline shrink-0" /> Ô Đặc Biệt</>
+                      )}
+                      {colorLabel && <span className="ml-2 text-slate-400 truncate">· {colorLabel}</span>}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setInspectedCell(null)}
+                      className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-600 hover:text-slate-900 hover:bg-[#efe7d6] transition-colors cursor-pointer shrink-0 -mr-1"
+                      title="Đóng (Esc)"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
                   </div>
                   <div className="font-display font-black text-2xl text-amber-600">{cell.name}</div>
                 </div>
@@ -2629,13 +3657,6 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
                     {rentInfo.label || 'Ô sự kiện đặc biệt trên bàn cờ.'}
                   </div>
                 )}
-
-                <button
-                  onClick={() => setInspectedCell(null)}
-                  className="btn-3d-base btn-3d-slate w-full py-3 text-sm"
-                >
-                  ĐÓNG
-                </button>
               </div>
             </div>
           </div>
@@ -2697,17 +3718,48 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
         </div>
       )}
 
-      {/* Nhật ký 10 hành động gần nhất ở góc dưới trái */}
+      {/* Ngăn kéo 2 tab Chat Real-Time | Nhật ký ở góc dưới trái */}
       <ActivityLogPanel
         logs={activityLogs}
+        chatMessages={chatMessages}
+        players={players}
+        currentPlayerId={currentPlayerId}
         isOpen={isLogOpen}
-        unreadCount={unreadLogCount}
+        activeTab={activeDrawerTab}
+        unreadLogCount={unreadLogCount}
+        unreadChatCount={unreadChatCount}
+        hasUnreadMention={hasUnreadMention}
+        typingUsernames={Object.values(typingUsers)}
         onToggle={() => {
           setIsLogOpen((prev) => {
             const next = !prev;
-            if (next) setUnreadLogCount(0);
+            if (next) {
+              if (activeDrawerTab === 'chat') {
+                setUnreadChatCount(0);
+                setHasUnreadMention(false);
+              } else {
+                setUnreadLogCount(0);
+              }
+            }
             return next;
           });
+        }}
+        onSelectTab={(tab) => {
+          setActiveDrawerTab(tab);
+          if (tab === 'chat') {
+            setUnreadChatCount(0);
+            setHasUnreadMention(false);
+          } else {
+            setUnreadLogCount(0);
+          }
+        }}
+        onSendChat={async (text) => {
+          const myName = myPlayer?.user?.username || 'Người chơi';
+          return socketService.sendChatMessage(testSessionId, currentPlayerId, myName, text);
+        }}
+        onTypingChange={(isTyping) => {
+          const myName = myPlayer?.user?.username || 'Người chơi';
+          socketService.emitTyping(testSessionId, currentPlayerId, myName, isTyping);
         }}
       />
 
@@ -2720,6 +3772,8 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
         players={players}
         testSessionId={testSessionId}
         boardData={boardData}
+        hidden={isModalMinimized}
+        onMinimize={() => setIsModalMinimized(true)}
       />
 
       <GameOverModal isOpen={isGameOver} ranking={rankingData} />

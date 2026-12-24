@@ -5,6 +5,7 @@ import React, { useLayoutEffect, useRef, useState } from 'react';
 interface FlyingCardModalProps {
   cardType: 'CHANCE' | 'COMMUNITY_CHEST';
   originRef: React.RefObject<HTMLDivElement | null>;
+  hidden?: boolean;
   children: React.ReactNode;
 }
 
@@ -14,6 +15,7 @@ const FLIP_DURATION = 520;
 export const FlyingCardModal: React.FC<FlyingCardModalProps> = ({
   cardType,
   originRef,
+  hidden = false,
   children,
 }) => {
   const isChance = cardType === 'CHANCE';
@@ -99,7 +101,11 @@ export const FlyingCardModal: React.FC<FlyingCardModalProps> = ({
   const isFlipped = phase === 'flip' || phase === 'open';
 
   return (
-    <div className="fixed inset-0 z-[130] flex items-center justify-center p-4">
+    <div
+      className={`fixed inset-0 z-[130] items-center justify-center p-4 ${
+        hidden ? 'hidden' : 'flex'
+      }`}
+    >
       {/* Lớp nền mờ hiện dần để vẫn kịp nhìn thẻ bay ra từ mặt bàn */}
       <div className="absolute inset-0 bg-slate-950/60 backdrop-blur-sm animate-backdrop-fade" />
 

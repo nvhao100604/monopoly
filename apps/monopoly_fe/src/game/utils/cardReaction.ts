@@ -9,8 +9,8 @@ export type BadgeTone = 'emerald' | 'ruby' | 'gold' | 'slate';
  * - joy, salty, relief có tên file riêng rõ ràng để dễ bổ sung ảnh mới về sau.
  */
 export const CARD_MEME_PATHS: Record<CardMood, string> = {
-  jail: '/images/cry-1.jpeg',
-  cry: '/images/cry-2.jpeg',
+  jail: '/images/jail.jpg',
+  cry: '/images/cry.jpg',
   smug: '/images/laugh.jpg',
   joy: '/images/joy.jpg',
   salty: '/images/salty.jpg',
@@ -338,6 +338,7 @@ export function resolveCardReaction({
     }
 
     // 5. Sửa chữa nhà cửa / khách sạn
+    case 'REPAIR_PROPERTY':
     case 'REPAIR_BUILDINGS': {
       const houseCost = card.houseCost ?? (rawVal > 0 ? rawVal : 25);
       const hotelCost = card.hotelCost ?? 100;

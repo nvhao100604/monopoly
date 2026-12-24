@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { Coins, Dices, Zap } from 'lucide-react';
+import { Coins, Dices, Minimize2, UserCheck, X, Zap } from 'lucide-react';
 
 export interface UtilityRollPending {
   multiplier: number;
@@ -14,6 +14,10 @@ export interface UtilityRollResult {
   total: number;
   multiplier: number;
   amount: number;
+  position?: number;
+  ownerId?: string | null;
+  ownerName?: string | null;
+  cellName?: string | null;
 }
 
 interface UtilityRollModalProps {
@@ -21,6 +25,11 @@ interface UtilityRollModalProps {
   result: UtilityRollResult | null;
   isMyTurn: boolean;
   currentTurnName: string | null;
+  ownerName?: string | null;
+  cellName?: string | null;
+  isOwnerMe?: boolean;
+  hidden?: boolean;
+  onMinimize?: () => void;
   onRoll: () => void;
   onComplete: () => void;
 }
@@ -81,6 +90,11 @@ export const UtilityRollModal: React.FC<UtilityRollModalProps> = ({
   result,
   isMyTurn,
   currentTurnName,
+  ownerName,
+  cellName,
+  isOwnerMe = false,
+  hidden = false,
+  onMinimize,
   onRoll,
   onComplete,
 }) => {
@@ -128,14 +142,63 @@ export const UtilityRollModal: React.FC<UtilityRollModalProps> = ({
     ? `rotateX(${rot2.x + 720}deg) rotateY(${rot2.y - 720}deg) scale(1)`
     : `rotateX(120deg) rotateY(180deg) scale(0.75)`;
 
+  const displayCellName = result?.cellName || cellName || 'TIỀN ĐIỆN / NƯỚC';
+  const displayOwnerName = result?.ownerName || ownerName || null;
+  const canQuickClose = Boolean(result && settled && isMyTurn);
+
   return (
-    <div className="absolute inset-0 z-[110] flex items-center justify-center bg-slate-950/60 backdrop-blur-sm pointer-events-auto p-4">
+    <div
+      className={`absolute inset-0 z-[110] items-center justify-center bg-slate-950/60 backdrop-blur-sm pointer-events-auto p-4 ${
+        hidden ? 'hidden' : 'flex'
+      }`}
+    >
       <div className="bg-modal-tactile rounded-2xl max-w-sm w-full overflow-hidden text-center relative">
         <div className="bg-emerald-600 px-5 py-3.5 border-b-2 border-slate-900 flex items-center justify-center gap-2 text-white font-display font-extrabold text-lg uppercase tracking-wider">
-          <Zap className="w-5 h-5 text-amber-300" /> TIỀN ĐIỆN / NƯỚC
+          <Zap className="w-5 h-5 text-amber-300 shrink-0" />
+          <span className="truncate">{displayCellName}</span>
         </div>
 
         <div className="p-6">
+          <div className="flex items-center justify-between gap-2 mb-3">
+            <span className="text-slate-500 font-bold text-xs uppercase tracking-widest flex items-center gap-1">
+              <Zap className="w-3.5 h-3.5 text-amber-500" /> Công Ty Tiện Ích
+            </span>
+            <div className="flex items-center gap-1 shrink-0">
+              {onMinimize && (
+                <button
+                  type="button"
+                  onClick={onMinimize}
+                  title="Thu gọn để xem bàn cờ"
+                  className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-600 hover:text-slate-900 hover:bg-[#efe7d6] transition-colors cursor-pointer"
+                >
+                  <Minimize2 className="w-4 h-4" />
+                </button>
+              )}
+              {canQuickClose && (
+                <button
+                  type="button"
+                  onClick={onComplete}
+                  title="Đóng và kết thúc lượt"
+                  className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-600 hover:text-slate-900 hover:bg-[#efe7d6] transition-colors cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+          </div>
+
+          {displayOwnerName && (
+            <div className="mb-4 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-100 border-2 border-amber-700 text-amber-950 text-xs font-extrabold shadow-[0_2px_0_rgba(15,23,42,0.12)]">
+              <UserCheck className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+              <span>
+                Chủ sở hữu:{' '}
+                <strong className="font-display font-black">
+                  {isOwnerMe ? `${displayOwnerName} (Bạn)` : displayOwnerName}
+                </strong>
+              </span>
+            </div>
+          )}
+
           {pending && !result && (
             <>
               <div className="bg-inset-well rounded-xl p-4 mb-5">
@@ -191,7 +254,7 @@ export const UtilityRollModal: React.FC<UtilityRollModalProps> = ({
                   </div>
                   <div className="w-full bg-red-100 border-2 border-red-400 rounded-2xl p-3 flex items-center justify-center gap-3 shadow-inner">
                     <img
-                      src="/images/cry-2.jpeg"
+                      src="/images/cry.jpg"
                       alt="Nộp tiền tiện ích"
                       className="w-14 h-14 object-contain rounded-lg select-none pointer-events-none shrink-0"
                     />

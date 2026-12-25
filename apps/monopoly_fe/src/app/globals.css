@@ -1617,3 +1617,64 @@ button:disabled.btn-3d-slate {
 .animate-meme-bounce {
   animation: memeBouncePop 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
+
+/* ─── Settings Modal Tactile Audio Range Slider ─────────────────────────── */
+.audio-range-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 8px;
+  border-radius: 9999px;
+  background: #e5dcc8;
+  border: 1.5px solid #0f172a;
+  outline: none;
+  cursor: pointer;
+}
+
+.audio-range-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 9999px;
+  border: 2px solid #0f172a;
+  box-shadow: 0 2px 0 #0f172a;
+  cursor: pointer;
+  transition: transform 0.12s ease;
+}
+
+.audio-range-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.08);
+}
+
+.audio-range-slider::-moz-range-track {
+  height: 8px;
+  border-radius: 9999px;
+  background: #e5dcc8;
+  border: 1.5px solid #0f172a;
+}
+
+.audio-range-slider::-moz-range-thumb {
+  width: 20px;
+  height: 20px;
+  border-radius: 9999px;
+  border: 2px solid #0f172a;
+  box-shadow: 0 2px 0 #0f172a;
+  cursor: pointer;
+  transition: transform 0.12s ease;
+}
+
+.audio-range-emerald::-webkit-slider-thumb {
+  background: #10b981;
+}
+
+.audio-range-emerald::-moz-range-thumb {
+  background: #10b981;
+}
+
+.audio-range-amber::-webkit-slider-thumb {
+  background: #f59e0b;
+}
+
+.audio-range-amber::-moz-range-thumb {
+  background: #f59e0b;
+}

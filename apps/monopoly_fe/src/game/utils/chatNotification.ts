@@ -1,30 +1,16 @@
-let sharedAudioCtx: AudioContext | null = null;
-
-function getAudioContext(): AudioContext | null {
-  if (typeof window === 'undefined') return null;
-  const AudioCtx =
-    window.AudioContext ||
-    (window as unknown as { webkitAudioContext?: typeof AudioContext })
-      .webkitAudioContext;
-  if (!AudioCtx) return null;
-  if (!sharedAudioCtx) {
-    sharedAudioCtx = new AudioCtx();
-  }
-  return sharedAudioCtx;
-}
+import { soundManager } from '@/game/utils/soundManager';
 
 /**
  * Phát tiếng "ting" nhẹ (~180ms) bằng Web Audio API khi bị đối thủ nhắc tên (@) trong chat.
- * Bọc try/catch an toàn để không gây lỗi do chính sách autoplay của trình duyệt.
+ * Đi qua SoundManager để tôn trọng masterMuted, sfxEnabled và sfxVolume.
  */
 export function playMentionTing(): void {
   try {
-    const ctx = getAudioContext();
-    if (!ctx) return;
+    const vol = soundManager.getEffectiveSfxVolume();
+    if (vol <= 0) return;
 
-    if (ctx.state === 'suspended') {
-      void ctx.resume().catch(() => {});
-    }
+    const ctx = soundManager.getAudioContext();
+    if (!ctx) return;
 
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
@@ -35,7 +21,7 @@ export function playMentionTing(): void {
     osc.frequency.exponentialRampToValueAtTime(1174.66, now + 0.06);
 
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(0.11, now + 0.015);
+    gain.gain.linearRampToValueAtTime(0.14 * vol, now + 0.015);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.185);
 
     osc.connect(gain);

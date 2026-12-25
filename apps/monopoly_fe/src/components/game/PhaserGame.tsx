@@ -22,6 +22,7 @@ import { Board3DPiecesLayer } from './Board3DPiecesLayer';
 import { AnimatedBalance } from './AnimatedBalance';
 import { ActivityLogPanel, ActivityLogItem, DrawerTab } from './ActivityLogPanel';
 import { FlyingCardModal } from './FlyingCardModal';
+import { SettingsModal } from './SettingsModal';
 import type { ImpactVfx, ProjectileFlight } from './Interaction3DEffects';
 import {
   SocialInteractionBar,
@@ -83,6 +84,7 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
   const boardDataRef = useRef<any[]>([]);
   useEffect(() => { boardDataRef.current = boardData; }, [boardData]);
   const [myProperties, setMyProperties] = useState<any[]>([]);
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isRolling, setIsRolling] = useState(false);
   const [isPawnAnimating, setIsPawnAnimating] = useState(false);
   const [goFlushSignal, setGoFlushSignal] = useState(0);
@@ -3829,6 +3831,11 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
       />
 
       <GameOverModal isOpen={isGameOver} ranking={rankingData} />
+
+      <SettingsModal
+        isOpen={isSettingsOpen}
+        onClose={() => setIsSettingsOpen(false)}
+      />
       
       {voteEndData && (
         <VoteEndGameModal

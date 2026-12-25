@@ -14,7 +14,9 @@ import {
   LogOut,
   Check,
   X,
+  Settings,
 } from 'lucide-react';
+import { SettingsModal } from '@/components/game/SettingsModal';
 
 interface UserInfo {
   userId: string;
@@ -43,6 +45,7 @@ export default function LobbyPage() {
   const [error, setError] = useState('');
   const [editingUsername, setEditingUsername] = useState(false);
   const [newUsername, setNewUsername] = useState('');
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
 
   const loadHistory = useCallback(async () => {
     setHistoryLoading(true);
@@ -141,7 +144,23 @@ export default function LobbyPage() {
   }
 
   return (
-    <main className="h-dvh w-screen overflow-hidden bg-gradient-to-br from-sky-400 via-blue-500 to-indigo-600 flex items-center justify-center p-4">
+    <main className="h-dvh w-screen overflow-hidden bg-gradient-to-br from-sky-400 via-blue-500 to-indigo-600 flex items-center justify-center p-4 relative">
+      {/* Nút Cài đặt âm thanh duy nhất ở góc trên bên phải sảnh chờ */}
+      <button
+        type="button"
+        onClick={() => setIsSettingsOpen(true)}
+        aria-label="Cài đặt"
+        title="Cài đặt âm thanh"
+        className="fixed top-5 right-6 z-40 bg-panel-tactile w-10 h-10 rounded-2xl flex items-center justify-center text-slate-800 hover:bg-[#f3ede0] transition-colors cursor-pointer"
+      >
+        <Settings className="w-5 h-5" />
+      </button>
+
+      <SettingsModal
+        isOpen={isSettingsOpen}
+        onClose={() => setIsSettingsOpen(false)}
+      />
+
       <div className="w-full max-w-md max-h-full flex flex-col gap-4">
         {/* User Profile Card */}
         <div className="bg-white/95 text-slate-900 rounded-3xl border-4 border-white/60 p-4 shadow-xl backdrop-blur-md relative overflow-hidden shrink-0">

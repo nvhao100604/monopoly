@@ -12,6 +12,7 @@ import {
   type ImpactVfx,
   type ProjectileFlight,
 } from './Interaction3DEffects';
+import { soundManager } from '@/game/utils/soundManager';
 
 interface Board3DPiecesLayerProps {
   players: any[];
@@ -1168,6 +1169,9 @@ export const Board3DPiecesLayer: React.FC<Board3DPiecesLayerProps> = ({
   const spawnGoEffect = (pid?: string, didPassGo?: boolean) => {
     const id = `${Date.now()}-${Math.random()}`;
     setGoEffects((prev) => [...prev, { id }]);
+    if (didPassGo) {
+      soundManager.playGoCoinTing();
+    }
     if (pid && didPassGo) {
       window.dispatchEvent(
         new CustomEvent('playerSteppedOnGo', { detail: { playerId: pid } }),
@@ -1308,7 +1312,13 @@ export const Board3DPiecesLayer: React.FC<Board3DPiecesLayerProps> = ({
         }
       };
 
-      const stepTo = async (pos: number, delay = 250, movingBack = false) => {
+      const stepTo = async (
+        pos: number,
+        delay = 250,
+        movingBack = false,
+        stepIndex = 0,
+        isLanding = false,
+      ) => {
         const prevPos = visualPositionsRef.current[pid] ?? 0;
         const targetAngle = getDirectionAngle(prevPos, pos);
 
@@ -1322,33 +1332,42 @@ export const Board3DPiecesLayer: React.FC<Board3DPiecesLayerProps> = ({
         visualPositionsRef.current[pid] = pos;
         setVisualPositions((prev) => ({ ...prev, [pid]: pos }));
         setHopTicks((prev) => ({ ...prev, [pid]: (prev[pid] || 0) + 1 }));
+        soundManager.playPawnHop(stepIndex, isLanding);
         maybeTriggerGoEffect(pos, movingBack);
         await sleep(delay);
       };
 
       if (isGoToJail) {
+        let stepCounter = 0;
         if (!data.isCardEffect && data.landedCell?.type === 'GO_TO_JAIL') {
           const pathTo30 = buildSteps(fromPos, 30);
           for (const pos of pathTo30) {
-            await stepTo(pos, 250, false);
+            await stepTo(pos, 250, false, stepCounter++, false);
           }
         }
         // Nhảy thẳng về ô 10 (Tù)
-        await stepTo(10, 340, false);
+        await stepTo(10, 340, false, stepCounter, true);
       } else {
         const naturalPos = data.naturalPosition ?? data.newPosition;
         const finalPos = data.newPosition;
+        const moveBack1 = Boolean(data.isCardEffect) && isMoveBack;
 
-        const path1 = buildSteps(fromPos, naturalPos, Boolean(data.isCardEffect) && isMoveBack);
+        const path1 = buildSteps(fromPos, naturalPos, moveBack1);
+        const path2 =
+          naturalPos !== finalPos
+            ? buildSteps(naturalPos, finalPos, isMoveBack)
+            : [];
+        const totalSteps = path1.length + path2.length;
+        let stepCounter = 0;
+
         for (const pos of path1) {
-          await stepTo(pos, 250, Boolean(data.isCardEffect) && isMoveBack);
+          const isLanding = stepCounter === totalSteps - 1;
+          await stepTo(pos, 250, moveBack1, stepCounter++, isLanding);
         }
 
-        if (naturalPos !== finalPos) {
-          const path2 = buildSteps(naturalPos, finalPos, isMoveBack);
-          for (const pos of path2) {
-            await stepTo(pos, 250, isMoveBack);
-          }
+        for (const pos of path2) {
+          const isLanding = stepCounter === totalSteps - 1;
+          await stepTo(pos, 250, isMoveBack, stepCounter++, isLanding);
         }
       }
 

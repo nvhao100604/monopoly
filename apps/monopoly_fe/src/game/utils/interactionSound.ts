@@ -1,22 +1,5 @@
 import type { ThrowableItemType } from '@/game/services/socket.service';
-
-let interactionAudioCtx: AudioContext | null = null;
-
-function getAudioCtx(): AudioContext | null {
-  if (typeof window === 'undefined') return null;
-  const AudioCtx =
-    window.AudioContext ||
-    (window as unknown as { webkitAudioContext?: typeof AudioContext })
-      .webkitAudioContext;
-  if (!AudioCtx) return null;
-  if (!interactionAudioCtx) {
-    interactionAudioCtx = new AudioCtx();
-  }
-  if (interactionAudioCtx.state === 'suspended') {
-    void interactionAudioCtx.resume().catch(() => {});
-  }
-  return interactionAudioCtx;
-}
+import { soundManager } from '@/game/utils/soundManager';
 
 function createNoiseBuffer(ctx: AudioContext, durationSec: number): AudioBuffer {
   const sampleCount = Math.max(1, Math.floor(ctx.sampleRate * durationSec));
@@ -33,7 +16,9 @@ function createNoiseBuffer(ctx: AudioContext, durationSec: number): AudioBuffer 
  */
 export function playTalismanSlapSound(): void {
   try {
-    const ctx = getAudioCtx();
+    const vol = soundManager.getEffectiveSfxVolume();
+    if (vol <= 0) return;
+    const ctx = soundManager.getAudioContext();
     if (!ctx) return;
     const now = ctx.currentTime;
 
@@ -47,7 +32,7 @@ export function playTalismanSlapSound(): void {
 
     const noiseGain = ctx.createGain();
     noiseGain.gain.setValueAtTime(0.0001, now);
-    noiseGain.gain.linearRampToValueAtTime(0.13, now + 0.008);
+    noiseGain.gain.linearRampToValueAtTime(0.16 * vol, now + 0.008);
     noiseGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.11);
 
     noise.connect(filter);
@@ -63,7 +48,7 @@ export function playTalismanSlapSound(): void {
     osc.frequency.setValueAtTime(210, now);
     osc.frequency.exponentialRampToValueAtTime(75, now + 0.09);
 
-    oscGain.gain.setValueAtTime(0.12, now);
+    oscGain.gain.setValueAtTime(0.15 * vol, now);
     oscGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.1);
 
     osc.connect(oscGain);
@@ -80,7 +65,9 @@ export function playTalismanSlapSound(): void {
  */
 export function playTalismanTriggerSound(): void {
   try {
-    const ctx = getAudioCtx();
+    const vol = soundManager.getEffectiveSfxVolume();
+    if (vol <= 0) return;
+    const ctx = soundManager.getAudioContext();
     if (!ctx) return;
     const now = ctx.currentTime;
 
@@ -93,7 +80,7 @@ export function playTalismanTriggerSound(): void {
       osc.frequency.exponentialRampToValueAtTime(freq * 1.06, start + 0.18);
 
       gain.gain.setValueAtTime(0.0001, start);
-      gain.gain.linearRampToValueAtTime(0.1, start + 0.012);
+      gain.gain.linearRampToValueAtTime(0.13 * vol, start + 0.012);
       gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.2);
 
       osc.connect(gain);
@@ -114,7 +101,9 @@ export function playTalismanTriggerSound(): void {
  */
 export function playItemImpactSound(item: ThrowableItemType): void {
   try {
-    const ctx = getAudioCtx();
+    const vol = soundManager.getEffectiveSfxVolume();
+    if (vol <= 0) return;
+    const ctx = soundManager.getAudioContext();
     if (!ctx) return;
     const now = ctx.currentTime;
 
@@ -128,7 +117,7 @@ export function playItemImpactSound(item: ThrowableItemType): void {
       osc.frequency.exponentialRampToValueAtTime(105, now + 0.11);
 
       gain.gain.setValueAtTime(0.0001, now);
-      gain.gain.linearRampToValueAtTime(0.15, now + 0.006);
+      gain.gain.linearRampToValueAtTime(0.18 * vol, now + 0.006);
       gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.13);
 
       osc.connect(gain);
@@ -149,7 +138,7 @@ export function playItemImpactSound(item: ThrowableItemType): void {
 
       const nGain = ctx.createGain();
       nGain.gain.setValueAtTime(0.0001, now);
-      nGain.gain.linearRampToValueAtTime(0.16, now + 0.004);
+      nGain.gain.linearRampToValueAtTime(0.19 * vol, now + 0.004);
       nGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.085);
 
       noise.connect(filter);
@@ -163,7 +152,7 @@ export function playItemImpactSound(item: ThrowableItemType): void {
       pop.type = 'sine';
       pop.frequency.setValueAtTime(420, now);
       pop.frequency.exponentialRampToValueAtTime(150, now + 0.065);
-      pGain.gain.setValueAtTime(0.11, now);
+      pGain.gain.setValueAtTime(0.14 * vol, now);
       pGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.07);
       pop.connect(pGain);
       pGain.connect(ctx.destination);
@@ -182,7 +171,7 @@ export function playItemImpactSound(item: ThrowableItemType): void {
 
     const nGain = ctx.createGain();
     nGain.gain.setValueAtTime(0.0001, now);
-    nGain.gain.linearRampToValueAtTime(0.14, now + 0.012);
+    nGain.gain.linearRampToValueAtTime(0.17 * vol, now + 0.012);
     nGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.17);
 
     noise.connect(filter);
@@ -196,7 +185,7 @@ export function playItemImpactSound(item: ThrowableItemType): void {
     blip.type = 'sine';
     blip.frequency.setValueAtTime(item === 'boba' ? 320 : 240, now);
     blip.frequency.exponentialRampToValueAtTime(95, now + 0.13);
-    bGain.gain.setValueAtTime(0.1, now);
+    bGain.gain.setValueAtTime(0.13 * vol, now);
     bGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.14);
     blip.connect(bGain);
     bGain.connect(ctx.destination);

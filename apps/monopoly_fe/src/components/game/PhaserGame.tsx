@@ -23,6 +23,10 @@ import { AnimatedBalance } from './AnimatedBalance';
 import { ActivityLogPanel, ActivityLogItem, DrawerTab } from './ActivityLogPanel';
 import { FlyingCardModal } from './FlyingCardModal';
 import { SettingsModal } from './SettingsModal';
+import { TutorialPanel, TutorToggleButton } from './TutorialPanel';
+import { useTutorialState } from '@/game/hooks/useTutorialState';
+import { apiService } from '@/game/services/api.service';
+import { broadcastTabEvent, subscribeTabEvents } from '@/game/utils/tabSync';
 import type { ImpactVfx, ProjectileFlight } from './Interaction3DEffects';
 import {
   SocialInteractionBar,
@@ -85,6 +89,13 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
   useEffect(() => { boardDataRef.current = boardData; }, [boardData]);
   const [myProperties, setMyProperties] = useState<any[]>([]);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const {
+    isTutorialOpen,
+    autoShowFirstTime,
+    closeTutorial,
+    toggleTutorial,
+    setAutoShowPreference,
+  } = useTutorialState({ enableAutoOpenOnFirstVisit: true });
   const [isRolling, setIsRolling] = useState(false);
   const [isPawnAnimating, setIsPawnAnimating] = useState(false);
   const [goFlushSignal, setGoFlushSignal] = useState(0);
@@ -426,6 +437,7 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
         socketService.endTurn(testSessionId, next);
         setPendingNextTurnId(null);
       }
+      broadcastTabEvent({ type: 'GAME_STATE_SYNC', sessionId: testSessionId });
     },
     [pendingNextTurnId, testSessionId],
   );
@@ -494,150 +506,182 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
     };
   }, [testSessionId, currentPlayerId]);
 
+  const lastServerSyncAtRef = useRef<number>(0);
+
+  const syncGameStateFromServer = useCallback(async () => {
+    try {
+      const [bData, data, props] = await Promise.all([
+        boardDataRef.current.length > 0
+          ? Promise.resolve(boardDataRef.current)
+          : apiService.getBoardData(),
+        apiService.getGameState(testSessionId),
+        apiService.getMyProperties(testSessionId, currentPlayerId),
+      ]);
+
+      if (Array.isArray(bData) && bData.length > 0 && boardDataRef.current.length === 0) {
+        setBoardData(bData);
+      }
+      setMyProperties(props || []);
+
+      const nextPlayers = data?.players || [];
+      setPlayers(nextPlayers);
+      const turnId = data?.boardState?.currentTurnId || null;
+      setCurrentTurnId(turnId);
+
+      // Đồng bộ popup Vote Nghỉ Game
+      if (data?.boardState?.endGameVotes && data.boardState.endGameVotes.length > 0) {
+        const activePlayers = nextPlayers.filter(
+          (p: any) => p.role === 'PLAYER' && !p.isBankrupt,
+        ).length;
+        const threshold = Math.ceil(activePlayers * 0.75);
+        const proposer =
+          nextPlayers.find((p: any) => p.id === data.boardState.endGameVotes[0])?.user
+            ?.username || 'Ai đó';
+        setVoteEndData({
+          isOpen: true,
+          votes: data.boardState.endGameVotes,
+          threshold,
+          proposerId: proposer,
+        });
+      } else {
+        setVoteEndData(null);
+      }
+
+      // Đồng bộ GAME_OVER
+      if (data?.boardState?.state === 'GAME_OVER' && data.matchHistory) {
+        try {
+          const ranking = JSON.parse(data.matchHistory.ranking);
+          setRankingData(ranking);
+          setIsGameOver(true);
+        } catch (e) {
+          console.error('Failed to parse ranking data on sync', e);
+        }
+        return;
+      }
+
+      // Đồng bộ hoặc đóng sạch các popup cũ nếu một tab khác vừa hoàn tất thao tác
+      const serverState = data?.boardState?.state || 'WAITING_ROLL';
+      if (serverState !== 'WAITING_ROLL' && serverState !== 'GAME_OVER') {
+        if (data?.boardState?.pendingActionData) {
+          try {
+            const actionData = JSON.parse(data.boardState.pendingActionData);
+            setPendingNextTurnId(actionData.nextTurnId || null);
+
+            if (serverState === 'WAITING_AUCTION') {
+              setAuctionData(actionData);
+              setIsAuctionModalOpen(true);
+              setCurrentLandedCell(null);
+              setActiveCard(null);
+              setTaxPopup(null);
+              setUtilityRollPending(null);
+              setWaitingForAction(true);
+            } else if (turnId === currentPlayerId) {
+              setIsAuctionModalOpen(false);
+              setAuctionData(null);
+              setTaxPopup(null);
+              setWaitingForAction(true);
+
+              if (actionData.type === 'BUY_PROPERTY') {
+                const cell = bData.find((c: any) => c.position === actionData.position);
+                setCurrentLandedCell(cell ?? null);
+                setCurrentPropertyOwnerId(null);
+                setActiveCard(null);
+                setUtilityRollPending(null);
+              } else if (actionData.type === 'PAY_RENT') {
+                const ownerPlayer = nextPlayers.find(
+                  (p: any) => p.id === actionData.ownerId,
+                );
+                const matchedProp = (ownerPlayer?.properties || []).find(
+                  (prop: any) => prop.position === actionData.position,
+                );
+                const isMortgagedOrFree =
+                  !ownerPlayer ||
+                  ownerPlayer.isBankrupt ||
+                  matchedProp?.isMortgaged ||
+                  !(actionData.amount > 0);
+                if (isMortgagedOrFree) {
+                  setCurrentLandedCell(null);
+                  setWaitingForAction(false);
+                } else {
+                  const cell = bData.find((c: any) => c.position === actionData.position);
+                  setCurrentLandedCell(cell ?? null);
+                  setCurrentPropertyOwnerId(actionData.ownerId);
+                  setCurrentPropertyDetails(
+                    matchedProp
+                      ? {
+                          houses: matchedProp.houses,
+                          hotels: matchedProp.hotels,
+                          isMortgaged: matchedProp.isMortgaged,
+                          mortgagedAtRoll: matchedProp.mortgagedAtRoll ?? null,
+                        }
+                      : null,
+                  );
+                  setRentPaidThisTurn(actionData.amount);
+                }
+              } else if (actionData.type === 'CARD') {
+                setActiveCard(actionData.card);
+                setCurrentLandedCell(null);
+                setUtilityRollPending(null);
+              } else if (actionData.type === 'UTILITY_ROLL') {
+                const ownerPlayer = nextPlayers.find(
+                  (p: any) => p.id === actionData.ownerId,
+                );
+                const matchedProp = (ownerPlayer?.properties || []).find(
+                  (prop: any) => prop.position === actionData.position,
+                );
+                if (!ownerPlayer || ownerPlayer.isBankrupt || matchedProp?.isMortgaged) {
+                  setUtilityRollPending(null);
+                  setWaitingForAction(false);
+                } else {
+                  setUtilityRollPending({
+                    multiplier: actionData.multiplier,
+                    position: actionData.position,
+                  });
+                  setCurrentPropertyOwnerId(actionData.ownerId);
+                  setCurrentLandedCell(null);
+                }
+              }
+            } else {
+              // Không phải lượt hành động của mình -> xóa mọi modal khóa lượt cá nhân
+              setWaitingForAction(false);
+              setShowJailOptions(false);
+              setTaxPopup(null);
+            }
+          } catch (e) {
+            console.error('Lỗi parse pendingActionData', e);
+          }
+        }
+      } else {
+        // Server đang ở WAITING_ROLL -> dọn sạch mọi popup tồn đọng ở tab phụ
+        setIsAuctionModalOpen(false);
+        setAuctionData(null);
+        setCurrentLandedCell(null);
+        setCurrentPropertyOwnerId(null);
+        setCurrentPropertyDetails(null);
+        setRentPaidThisTurn(0);
+        setActiveCard(null);
+        setTaxPopup(null);
+        setUtilityRollPending(null);
+        setUtilityRollResult(null);
+
+        const active = nextPlayers.find((p: any) => p.id === turnId);
+        if (turnId === currentPlayerId && active && active.jailTurns > 0) {
+          setShowJailOptions(true);
+          setWaitingForAction(true);
+        } else {
+          setShowJailOptions(false);
+          setWaitingForAction(false);
+        }
+      }
+    } catch (err) {
+      console.warn('syncGameStateFromServer failed:', err);
+    }
+  }, [testSessionId, currentPlayerId]);
+
   useEffect(() => {
     if (typeof window === 'undefined') return; // chỉ chạy phía client
 
-    const loadData = (retries = 3, delay = 1000) => {
-      import('@/game/services/api.service').then(({ apiService }) => {
-        const retry = (fn: () => Promise<any>, fallback?: () => void) =>
-          fn().catch(() => {
-            if (retries > 0) setTimeout(() => loadData(retries - 1, delay * 1.5), delay);
-            else fallback?.();
-          });
-
-        retry(() => apiService.getBoardData().then(data => setBoardData(data)));
-
-        retry(() => apiService.getGameState(testSessionId).then(data => {
-          setPlayers(data.players || []);
-          const turnId = data.boardState?.currentTurnId || null;
-          setCurrentTurnId(turnId);
-
-          // Phục hồi popup Vote Nghỉ Game
-          if (data.boardState && data.boardState.endGameVotes && data.boardState.endGameVotes.length > 0) {
-            const activePlayers = (data.players || []).filter((p: any) => p.role === 'PLAYER' && !p.isBankrupt).length;
-            const threshold = Math.ceil(activePlayers * 0.75);
-            const proposer = (data.players || []).find((p: any) => p.id === data.boardState.endGameVotes[0])?.user?.username || 'Ai đó';
-            setVoteEndData({
-              isOpen: true,
-              votes: data.boardState.endGameVotes,
-              threshold,
-              proposerId: proposer
-            });
-          }
-
-          // Phục hồi GAME_OVER
-          if (data.boardState && data.boardState.state === 'GAME_OVER' && data.matchHistory) {
-            try {
-              const ranking = JSON.parse(data.matchHistory.ranking);
-              setRankingData(ranking);
-              setIsGameOver(true);
-            } catch (e) {
-              console.error('Failed to parse ranking data on F5', e);
-            }
-          }
-
-          // Phục hồi popup dựa trên boardState.state
-          if (data.boardState && data.boardState.state !== 'WAITING_ROLL' && data.boardState.state !== 'GAME_OVER') {
-            if (data.boardState.pendingActionData) {
-              try {
-                const actionData = JSON.parse(data.boardState.pendingActionData);
-                setPendingNextTurnId(actionData.nextTurnId || null);
-
-                if (data.boardState.state === 'WAITING_AUCTION') {
-                  setAuctionData(actionData);
-                  setIsAuctionModalOpen(true);
-                  setWaitingForAction(true); // Để ẩn nút lắc xúc xắc
-                } else if (turnId === currentPlayerId) {
-                  setWaitingForAction(true);
-                  apiService.getBoardData().then(bData => {
-                    if (actionData.type === 'BUY_PROPERTY') {
-                      const cell = bData.find((c: any) => c.position === actionData.position);
-                      setCurrentLandedCell(cell);
-                      setCurrentPropertyOwnerId(null);
-                    } else if (actionData.type === 'PAY_RENT') {
-                      const ownerPlayer = (data.players || []).find((p: any) => p.id === actionData.ownerId);
-                      const matchedProp = (ownerPlayer?.properties || []).find(
-                        (prop: any) => prop.position === actionData.position,
-                      );
-                      const isMortgagedOrFree =
-                        !ownerPlayer ||
-                        ownerPlayer.isBankrupt ||
-                        matchedProp?.isMortgaged ||
-                        !(actionData.amount > 0);
-                      if (isMortgagedOrFree) {
-                        setWaitingForAction(false);
-                      } else {
-                        const cell = bData.find((c: any) => c.position === actionData.position);
-                        setCurrentLandedCell(cell);
-                        setCurrentPropertyOwnerId(actionData.ownerId);
-                        setCurrentPropertyDetails(
-                          matchedProp
-                            ? {
-                                houses: matchedProp.houses,
-                                hotels: matchedProp.hotels,
-                                isMortgaged: matchedProp.isMortgaged,
-                                mortgagedAtRoll: matchedProp.mortgagedAtRoll ?? null,
-                              }
-                            : null,
-                        );
-                        setRentPaidThisTurn(actionData.amount);
-                      }
-                    } else if (actionData.type === 'CARD') {
-                      setActiveCard(actionData.card);
-                    } else if (actionData.type === 'UTILITY_ROLL') {
-                      const ownerPlayer = (data.players || []).find((p: any) => p.id === actionData.ownerId);
-                      const matchedProp = (ownerPlayer?.properties || []).find(
-                        (prop: any) => prop.position === actionData.position,
-                      );
-                      if (!ownerPlayer || ownerPlayer.isBankrupt || matchedProp?.isMortgaged) {
-                        setWaitingForAction(false);
-                      } else {
-                        setUtilityRollPending({
-                          multiplier: actionData.multiplier,
-                          position: actionData.position,
-                        });
-                        setCurrentPropertyOwnerId(actionData.ownerId);
-                      }
-                    }
-                  });
-                }
-              } catch (e) {
-                console.error("Lỗi parse pendingActionData", e);
-              }
-            }
-          } else {
-             // Logic trong tù (chỉ mở khi đúng lượt của mình và jailTurns > 0, tuyệt đối không mở vì position === 10)
-             const active = data.players.find((p: any) => p.id === turnId);
-             if (turnId === currentPlayerId && active && active.jailTurns > 0) {
-               setShowJailOptions(true);
-               setWaitingForAction(true);
-             }
-          }
-        }));
-
-        retry(() => apiService.getMyProperties(testSessionId, currentPlayerId)
-          .then(props => setMyProperties(props)));
-      });
-    };
-
-    socketService.connect();
-    socketService.joinRoom(testSessionId, currentPlayerId);
-    void socketService.fetchChatHistory(testSessionId).then((history) => {
-      if (history.length > 0) setChatMessages(history);
-    });
-    void socketService.fetchActiveTalismans(testSessionId).then((state) => {
-      const now = Date.now();
-      const valid = state.talismans.filter((t) => t.expiresAt > now);
-      setActiveTalismans(valid);
-      setHasUsedTalismanThisTurn(
-        state.usedPlayerIds.includes(currentPlayerId) ||
-          valid.some((t) => t.playerId === currentPlayerId),
-      );
-    });
-    loadData();
-
-    const handleSocketConnected = () => {
-      socketService.joinRoom(testSessionId, currentPlayerId);
+    const syncAuxRealtimeBuffers = () => {
       void socketService.fetchChatHistory(testSessionId).then((history) => {
         if (history.length > 0) setChatMessages(history);
       });
@@ -651,13 +695,68 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
         );
       });
     };
+
+    const triggerThrottledResync = () => {
+      const now = Date.now();
+      if (now - lastServerSyncAtRef.current < 600) return;
+      lastServerSyncAtRef.current = now;
+      void syncGameStateFromServer();
+      syncAuxRealtimeBuffers();
+    };
+
+    socketService.connect();
+    socketService.joinRoom(testSessionId, currentPlayerId);
+    lastServerSyncAtRef.current = Date.now();
+    void syncGameStateFromServer();
+    syncAuxRealtimeBuffers();
+
+    const handleSocketConnected = () => {
+      socketService.joinRoom(testSessionId, currentPlayerId);
+      triggerThrottledResync();
+    };
     socketService.on('SOCKET_CONNECTED', handleSocketConnected);
+
+    // Khi người chơi mở 2 tab cùng lúc rồi chuyển qua lại giữa các tab, tự đồng bộ lại toàn bộ state
+    const handleVisibilityOrFocus = () => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      triggerThrottledResync();
+    };
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+    window.addEventListener('focus', handleVisibilityOrFocus);
+
+    // Đồng bộ tức thì khi tab bên cạnh thực hiện hành động hoặc cập nhật nhật ký
+    const unsubscribeTab = subscribeTabEvents((event) => {
+      if (
+        event.type === 'GAME_STATE_SYNC' &&
+        event.sessionId === testSessionId
+      ) {
+        triggerThrottledResync();
+      }
+    });
+
+    const handleLogStorageSync = (e: StorageEvent) => {
+      if (e.key === logStorageKey && e.newValue) {
+        try {
+          const parsed = JSON.parse(e.newValue);
+          if (Array.isArray(parsed)) {
+            setActivityLogs(parsed.slice(0, 10));
+          }
+        } catch {
+          // ignore
+        }
+      }
+    };
+    window.addEventListener('storage', handleLogStorageSync);
 
     return () => {
       socketService.off('SOCKET_CONNECTED', handleSocketConnected);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+      window.removeEventListener('storage', handleLogStorageSync);
+      unsubscribeTab();
       socketService.disconnect();
     };
-  }, [testSessionId, currentPlayerId]);
+  }, [testSessionId, currentPlayerId, logStorageKey, syncGameStateFromServer]);
 
   useEffect(() => {
     const handlePlayerMoved = (data: any) => {
@@ -702,6 +801,11 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
       // Lưu data vào ref — sẽ xử lý modal ô đất khi animation xong
       pendingMoveDataRef.current = data;
 
+      // Nếu là di chuyển/xử lý do thẻ bài thì đóng ngay Card Modal (kể cả khi tab đang ở nền)
+      if (data.isCardEffect) {
+        setActiveCard(null);
+      }
+
       // Tab đang ở nền: bỏ qua Dice3DModal và animation nhảy từng ô, đồng bộ thẳng vị trí cuối
       if (typeof document !== 'undefined' && document.hidden) {
         setIsRolling(false);
@@ -712,11 +816,6 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
           new CustomEvent('startPlayerMove', { detail: { ...data, skipAnimation: true } }),
         );
         return;
-      }
-
-      // Nếu là di chuyển/xử lý do thẻ bài thì đóng ngay Card Modal trên màn hình các người chơi khác
-      if (data.isCardEffect) {
-        setActiveCard(null);
       }
 
       // Nếu là di chuyển do thẻ bài hoặc không có xúc xắc thì không chạy animation xúc xắc
@@ -759,16 +858,28 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
         skipToast: data.playerId === currentPlayerId,
       });
 
-      setPlayers(prev => prev.map(p =>
-        p.id === data.playerId ? {
+      setPlayers(prev => prev.map(p => {
+        if (p.id !== data.playerId) return p;
+        const existingProps = p.properties || [];
+        const alreadyHas = existingProps.some((pr: any) => pr.position === data.position);
+        return {
           ...p,
           balance: data.newBalance,
-          properties: [...(p.properties || []), { position: data.position, houses: 0, hotels: 0, isMortgaged: false }]
-        } : p
-      ));
-      // If I bought it, add to my properties
+          properties: alreadyHas
+            ? existingProps
+            : [...existingProps, { position: data.position, houses: 0, hotels: 0, isMortgaged: false }],
+        };
+      }));
+      // If I bought it (including from another open tab), add to my properties without duplicating & close buy modal
       if (data.playerId === currentPlayerId) {
-        setMyProperties(prev => [...prev, { position: data.position, houses: 0, hotels: 0, isMortgaged: false }]);
+        setMyProperties(prev =>
+          prev.some((pr) => pr.position === data.position)
+            ? prev
+            : [...prev, { position: data.position, houses: 0, hotels: 0, isMortgaged: false }],
+        );
+        setCurrentLandedCell((prev: any) =>
+          prev?.position === data.position ? null : prev,
+        );
       }
     };
 
@@ -1069,6 +1180,7 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
       setCurrentPropertyDetails(null);
       setRentPaidThisTurn(0);
       setActiveCard(null);
+      setTaxPopup(null);
       setUtilityRollPending(null);
       setUtilityRollResult(null);
 
@@ -1105,15 +1217,24 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
         const cellName = boardDataRef.current.find(c => c.position === data.position)?.name || 'Khu Đất';
         pushEventLog(`${winnerName} trúng đấu giá ${cellName} (-$${Number(data.finalPrice).toLocaleString()})`, 'success');
         
-        setPlayers(prev => prev.map(p =>
-          p.id === data.winnerId ? {
+        setPlayers(prev => prev.map(p => {
+          if (p.id !== data.winnerId) return p;
+          const existingProps = p.properties || [];
+          const alreadyHas = existingProps.some((pr: any) => pr.position === data.position);
+          return {
             ...p,
             balance: p.balance - data.finalPrice,
-            properties: [...(p.properties || []), { position: data.position, houses: 0, hotels: 0, isMortgaged: false }]
-          } : p
-        ));
+            properties: alreadyHas
+              ? existingProps
+              : [...existingProps, { position: data.position, houses: 0, hotels: 0, isMortgaged: false }],
+          };
+        }));
         if (data.winnerId === currentPlayerId) {
-          setMyProperties(prev => [...prev, { position: data.position, houses: 0, hotels: 0, isMortgaged: false }]);
+          setMyProperties(prev =>
+            prev.some((pr) => pr.position === data.position)
+              ? prev
+              : [...prev, { position: data.position, houses: 0, hotels: 0, isMortgaged: false }],
+          );
         }
       } else if (data.cancelledByOfflinePlayerId) {
         const offlineName =
@@ -2246,8 +2367,8 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
 
       {/* ── Unified Right-Side HUD Column (Không bao giờ đè nhau, luôn tương tác được khi đối thủ mở popup) ── */}
       <div className="absolute top-5 right-6 bottom-5 w-80 z-[135] flex flex-col gap-3 pointer-events-none">
-        {/* 1. Thanh hành động phòng + Nút Cài đặt + Menu Dev Tools thu gọn */}
-        <div className="flex items-center justify-end gap-2 pointer-events-auto relative shrink-0">
+        {/* 1. Thanh hành động phòng + Nút Hướng dẫn + Nút Cài đặt + Menu Dev Tools thu gọn */}
+        <div className="flex items-center justify-end gap-1.5 pointer-events-auto relative shrink-0">
           {showDevToolsButton && (
             <button
               onClick={() => setShowDevTools((prev) => !prev)}
@@ -2260,9 +2381,21 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
             </button>
           )}
 
+          <TutorToggleButton
+            size="hud"
+            isOpen={isTutorialOpen}
+            onToggle={() => {
+              setIsSettingsOpen(false);
+              toggleTutorial();
+            }}
+          />
+
           <button
             type="button"
-            onClick={() => setIsSettingsOpen(true)}
+            onClick={() => {
+              closeTutorial();
+              setIsSettingsOpen(true);
+            }}
             aria-label="Cài đặt"
             title="Cài đặt âm thanh"
             className="bg-panel-tactile w-9 h-9 rounded-2xl flex items-center justify-center text-slate-800 hover:bg-[#f3ede0] transition-colors cursor-pointer shrink-0"
@@ -2292,6 +2425,7 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
               ) {
                 localStorage.removeItem('monopoly_active_session');
                 sessionStorage.removeItem('monopoly_session');
+                broadcastTabEvent({ type: 'ROOM_LEFT', sessionId: testSessionId });
                 socketService.leaveRoom(testSessionId, currentPlayerId, () => {
                   window.location.href = '/lobby';
                 });
@@ -2810,10 +2944,9 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
           setWaitingForAction(false);
           if (next) {
             setCurrentTurnId(next);
-            if (next !== currentPlayerId) {
-              socketService.endTurn(testSessionId, next);
-            }
+            socketService.endTurn(testSessionId, next);
           }
+          broadcastTabEvent({ type: 'GAME_STATE_SYNC', sessionId: testSessionId });
         };
 
         return (
@@ -3835,6 +3968,13 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
       <SettingsModal
         isOpen={isSettingsOpen}
         onClose={() => setIsSettingsOpen(false)}
+      />
+
+      <TutorialPanel
+        isOpen={isTutorialOpen}
+        autoShowFirstTime={autoShowFirstTime}
+        onClose={closeTutorial}
+        onChangeAutoShow={setAutoShowPreference}
       />
       
       {voteEndData && (

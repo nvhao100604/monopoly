@@ -1,7 +1,8 @@
 'use client';
 import { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
-import { apiService } from '@/game/services/api.service';
+import { apiService, ApiRequestError } from '@/game/services/api.service';
+import { broadcastTabEvent, subscribeTabEvents } from '@/game/utils/tabSync';
 import {
   Dices,
   Gamepad2,
@@ -17,6 +18,11 @@ import {
   Settings,
 } from 'lucide-react';
 import { SettingsModal } from '@/components/game/SettingsModal';
+import {
+  TutorialPanel,
+  TutorToggleButton,
+} from '@/components/game/TutorialPanel';
+import { useTutorialState } from '@/game/hooks/useTutorialState';
 
 interface UserInfo {
   userId: string;
@@ -46,6 +52,13 @@ export default function LobbyPage() {
   const [editingUsername, setEditingUsername] = useState(false);
   const [newUsername, setNewUsername] = useState('');
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const {
+    isTutorialOpen,
+    autoShowFirstTime,
+    closeTutorial,
+    toggleTutorial,
+    setAutoShowPreference,
+  } = useTutorialState({ enableAutoOpenOnFirstVisit: false });
 
   const loadHistory = useCallback(async () => {
     setHistoryLoading(true);
@@ -84,19 +97,53 @@ export default function LobbyPage() {
         setUser(me);
         loadHistory();
       })
-      .catch(() => {
-        localStorage.removeItem('monopoly_jwt');
-        localStorage.removeItem('monopoly_active_session');
-        sessionStorage.removeItem('monopoly_session');
-        router.replace('/auth');
+      .catch((err: unknown) => {
+        if (
+          err instanceof ApiRequestError &&
+          (err.status === 401 || err.status === 403)
+        ) {
+          localStorage.removeItem('monopoly_jwt');
+          localStorage.removeItem('monopoly_active_session');
+          sessionStorage.removeItem('monopoly_session');
+          router.replace('/auth');
+        } else {
+          setError(
+            err instanceof Error
+              ? err.message
+              : 'Không thể kết nối máy chủ, vui lòng tải lại trang.',
+          );
+        }
       });
   }, [router, loadHistory]);
+
+  // Đồng bộ tức thì khi mở 2 tab cùng lúc: tab kia đăng xuất, đổi tên hoặc bấm vào phòng
+  useEffect(() => {
+    return subscribeTabEvents((event) => {
+      if (event.type === 'AUTH_LOGOUT') {
+        sessionStorage.removeItem('monopoly_session');
+        router.replace('/auth');
+      } else if (event.type === 'USERNAME_UPDATED') {
+        setUser((prev) =>
+          prev ? { ...prev, username: event.username } : prev,
+        );
+      } else if (event.type === 'ROOM_JOINED') {
+        const serialized = JSON.stringify({
+          sessionId: event.sessionId,
+          playerId: event.playerId,
+          role: event.role,
+        });
+        sessionStorage.setItem('monopoly_session', serialized);
+        router.replace('/game');
+      }
+    });
+  }, [router]);
 
   const handleLogout = () => {
     localStorage.removeItem('monopoly_jwt');
     localStorage.removeItem('monopoly_roomId');
     localStorage.removeItem('monopoly_active_session');
     sessionStorage.removeItem('monopoly_session');
+    broadcastTabEvent({ type: 'AUTH_LOGOUT' });
     router.replace('/auth');
   };
 
@@ -105,6 +152,10 @@ export default function LobbyPage() {
     try {
       const result = await apiService.updateUsername(newUsername);
       setUser((prev) => (prev ? { ...prev, username: result.username } : prev));
+      broadcastTabEvent({
+        type: 'USERNAME_UPDATED',
+        username: result.username,
+      });
       setEditingUsername(false);
       setNewUsername('');
     } catch (err: unknown) {
@@ -127,6 +178,12 @@ export default function LobbyPage() {
       sessionStorage.setItem('monopoly_session', sessionPayload);
       localStorage.setItem('monopoly_active_session', sessionPayload);
       if (roomId) localStorage.setItem('monopoly_roomId', res.sessionId);
+      broadcastTabEvent({
+        type: 'ROOM_JOINED',
+        sessionId: res.sessionId,
+        playerId: res.playerId,
+        role: res.role || role,
+      });
       router.push('/game');
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : String(err);
@@ -145,16 +202,36 @@ export default function LobbyPage() {
 
   return (
     <main className="h-dvh w-screen overflow-hidden bg-gradient-to-br from-sky-400 via-blue-500 to-indigo-600 flex items-center justify-center p-4 relative">
-      {/* Nút Cài đặt âm thanh duy nhất ở góc trên bên phải sảnh chờ */}
-      <button
-        type="button"
-        onClick={() => setIsSettingsOpen(true)}
-        aria-label="Cài đặt"
-        title="Cài đặt âm thanh"
-        className="fixed top-5 right-6 z-40 bg-panel-tactile w-10 h-10 rounded-2xl flex items-center justify-center text-slate-800 hover:bg-[#f3ede0] transition-colors cursor-pointer"
-      >
-        <Settings className="w-5 h-5" />
-      </button>
+      {/* Cụm nút Hướng dẫn & Cài đặt âm thanh ở góc trên bên phải sảnh chờ */}
+      <div className="fixed top-5 right-6 z-[163] flex items-center gap-2">
+        <TutorToggleButton
+          size="lobby"
+          isOpen={isTutorialOpen}
+          onToggle={() => {
+            setIsSettingsOpen(false);
+            toggleTutorial();
+          }}
+        />
+        <button
+          type="button"
+          onClick={() => {
+            closeTutorial();
+            setIsSettingsOpen(true);
+          }}
+          aria-label="Cài đặt"
+          title="Cài đặt âm thanh"
+          className="bg-panel-tactile w-10 h-10 rounded-2xl flex items-center justify-center text-slate-800 hover:bg-[#f3ede0] transition-colors cursor-pointer"
+        >
+          <Settings className="w-5 h-5" />
+        </button>
+      </div>
+
+      <TutorialPanel
+        isOpen={isTutorialOpen}
+        autoShowFirstTime={autoShowFirstTime}
+        onClose={closeTutorial}
+        onChangeAutoShow={setAutoShowPreference}
+      />
 
       <SettingsModal
         isOpen={isSettingsOpen}

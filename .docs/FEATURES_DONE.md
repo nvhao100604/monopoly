@@ -191,6 +191,8 @@
   - **Backend**: `game.gateway.ts` (+ unit test `game.gateway.spec.ts`) kiểm tra `socketPlayers` khi `handleDisconnect` — nếu người chơi vẫn còn tab/socket khác đang mở trong cùng phòng thì giữ nguyên trạng thái `ONLINE`, trỏ lại `Player.socketId` về socket còn sống và không hủy phiên đấu giá đang diễn ra.
   - **Frontend Cross-Tab Sync**: `tabSync.ts` (`BroadcastChannel` + `storage` fallback) đồng bộ tức thì `AUTH_LOGIN`, `AUTH_LOGOUT`, `USERNAME_UPDATED`, `ROOM_JOINED`, `ROOM_LEFT`, `GAME_STATE_SYNC` trên `auth/page.tsx`, `lobby/page.tsx`, `game/page.tsx`, `GameOverModal.tsx` và `PhaserGame.tsx`; bổ sung `syncGameStateFromServer()` tự đối chiếu & đóng sạch popup tồn đọng khi chuyển tab (`visibilitychange` / `focus`), sửa kẹt `taxPopup` / `activeCard` ở tab nền và chống nhân đôi tài sản.
   - **Frontend API Retry**: `api.service.ts` (`fetchWithRetry`, `ApiRequestError`) bọc `AbortController` timeout mỗi lần thử, tự động retry với exponential backoff + jitter (hỗ trợ header `Retry-After`) cho lỗi mạng/timeout/gateway `408/425/500/502/503/504`, parse JSON an toàn và không xóa nhầm JWT khi chỉ mất mạng tạm thời.
+- [x] **Hiển thị mã phòng kèm nút Copy trên HUD người chơi (`apps/monopoly_fe`)**:
+  - `PlayerScoreboard.tsx`: thêm thẻ `.bg-panel-tactile` (`w-64`) hiển thị `Phòng: <sessionId>` (`select-all`, `title` xem đầy đủ khi dài) kèm nút **Copy** (`navigator.clipboard` + fallback) chuyển trạng thái **Đã chép** ngay phía trên danh sách `Người chơi (x/8)`.
 
 ## Sprint 5: Production Deployment & Polish
 - [x] Giai đoạn 1: Deploy Backend (Railway/Render) & cấu hình CORS.

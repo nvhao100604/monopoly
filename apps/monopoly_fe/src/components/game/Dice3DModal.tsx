@@ -7,6 +7,7 @@ interface Dice3DModalProps {
   isOpen: boolean;
   dice1: number;
   dice2: number;
+  nonBlocking?: boolean;
   onComplete?: () => void;
 }
 
@@ -63,6 +64,7 @@ export const Dice3DModal: React.FC<Dice3DModalProps> = ({
   isOpen,
   dice1,
   dice2,
+  nonBlocking = false,
   onComplete,
 }) => {
   const [rolled, setRolled] = useState(false);
@@ -121,8 +123,18 @@ export const Dice3DModal: React.FC<Dice3DModalProps> = ({
   const isDouble = dice1 > 0 && dice1 === dice2;
 
   return (
-    <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-sm z-[200] flex flex-col items-center justify-center p-4">
-      <div className="bg-modal-tactile rounded-2xl max-w-sm w-full overflow-hidden">
+    <div
+      className={`fixed inset-0 flex flex-col items-center justify-center p-4 ${
+        nonBlocking
+          ? 'z-[120] pointer-events-none'
+          : 'z-[200] bg-slate-950/60 backdrop-blur-sm'
+      }`}
+    >
+      <div
+        className={`bg-modal-tactile rounded-2xl max-w-sm w-full overflow-hidden ${
+          nonBlocking ? 'shadow-[0_24px_48px_rgba(15,23,42,0.45)]' : ''
+        }`}
+      >
         <div className="bg-[#f3ede0] border-b-2 border-slate-900 px-6 py-3 flex items-center justify-center gap-2">
           <Sparkles className="w-5 h-5 text-amber-600" />
           <h3 className="font-display font-extrabold text-lg uppercase tracking-wider text-slate-900">

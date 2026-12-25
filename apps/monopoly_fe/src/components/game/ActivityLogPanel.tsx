@@ -366,7 +366,7 @@ export const ActivityLogPanel: React.FC<ActivityLogPanelProps> = ({
         : `${typingUsernames.slice(0, 2).join(', ')} đang nhập...`;
 
   return (
-    <div className="absolute bottom-5 left-6 z-40 flex flex-col items-start gap-2.5">
+    <div className="absolute bottom-5 left-6 z-[135] flex flex-col items-start gap-2.5">
       {isOpen && (
         <div className="bg-panel-tactile rounded-2xl w-80 overflow-visible animate-toast-pop">
           {/* Header 2 tab: Chat | Nhật ký */}

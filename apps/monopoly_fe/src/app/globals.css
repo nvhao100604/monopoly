@@ -1248,75 +1248,59 @@ button:disabled.btn-3d-slate {
 }
 
 /* ─── Social Interactions: Talisman Stamp & Throwable Projectiles ───────── */
-@keyframes talismanSlamDown {
+@keyframes talismanSlamIn {
   0% {
     opacity: 0;
-    transform: translate(
-        calc(-50% + var(--talisman-ox, 0px)),
-        calc(-50% + var(--talisman-oy, 0px))
-      )
-      translateZ(95px) rotateZ(var(--talisman-angle, 0deg)) scale(1.36);
+    transform: translate3d(0px, 0px, 84px) scale(1.38);
   }
-  58% {
+  55% {
     opacity: 1;
-    transform: translate(
-        calc(-50% + var(--talisman-ox, 0px)),
-        calc(-50% + var(--talisman-oy, 0px))
-      )
-      translateZ(2px) rotateZ(var(--talisman-angle, 0deg)) scale(0.93);
+    transform: translate3d(0px, 0px, -1px) scale(0.92);
   }
   78% {
     opacity: 1;
-    transform: translate(
-        calc(-50% + var(--talisman-ox, 0px)),
-        calc(-50% + var(--talisman-oy, 0px))
-      )
-      translateZ(9px) rotateZ(var(--talisman-angle, 0deg)) scale(1.04);
+    transform: translate3d(0px, 0px, 8px) scale(1.05);
   }
   100% {
     opacity: 1;
-    transform: translate(
-        calc(-50% + var(--talisman-ox, 0px)),
-        calc(-50% + var(--talisman-oy, 0px))
-      )
-      translateZ(var(--talisman-z, 3px)) rotateZ(var(--talisman-angle, 0deg))
-      scale(1);
+    transform: translate3d(0px, 0px, 0px) scale(1);
   }
 }
 
 @keyframes talismanShockwaveExpand {
   0% {
     opacity: 0.92;
-    transform: translate(-50%, -50%) translateZ(2.5px) scale(0.35);
+    transform: translate(-50%, -50%) translateZ(5px) scale(0.35);
   }
   100% {
     opacity: 0;
-    transform: translate(-50%, -50%) translateZ(2.5px) scale(1.85);
+    transform: translate(-50%, -50%) translateZ(5px) scale(1.85);
   }
 }
 
 @keyframes talismanBurstFlash {
   0% {
     opacity: 1;
-    transform: translate(-50%, -50%) translateZ(6px) scale(0.45);
+    transform: translate(-50%, -50%) translateZ(9px) scale(0.45);
   }
   45% {
     opacity: 0.95;
-    transform: translate(-50%, -50%) translateZ(18px) scale(1.55);
+    transform: translate(-50%, -50%) translateZ(20px) scale(1.55);
   }
   100% {
     opacity: 0;
-    transform: translate(-50%, -50%) translateZ(26px) scale(2.1);
+    transform: translate(-50%, -50%) translateZ(28px) scale(2.1);
   }
 }
 
-.talisman-3d-body {
-  position: absolute;
-  left: 0;
-  top: 0;
+.talisman-3d-slam {
+  width: 100%;
+  height: 100%;
   transform-style: preserve-3d;
+  backface-visibility: visible;
+  -webkit-backface-visibility: visible;
   will-change: transform, opacity;
-  animation: talismanSlamDown 0.36s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: talismanSlamIn 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .talisman-shockwave-ring {

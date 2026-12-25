@@ -249,15 +249,15 @@ const FallbackTalismanSvg: React.FC = () => (
 const STACK_FAN_LAYOUTS: ReadonlyArray<
   ReadonlyArray<{ ox: number; oy: number; z: number; angleDelta: number }>
 > = [
-  [{ ox: 0, oy: 0, z: 3, angleDelta: 0 }],
+  [{ ox: 0, oy: 0, z: 6, angleDelta: 0 }],
   [
-    { ox: -5, oy: 1, z: 3, angleDelta: -15 },
-    { ox: 5, oy: -1, z: 3.6, angleDelta: 14 },
+    { ox: -5, oy: 1, z: 6, angleDelta: -15 },
+    { ox: 5, oy: -1, z: 7.5, angleDelta: 14 },
   ],
   [
-    { ox: -8, oy: 2, z: 3, angleDelta: -22 },
-    { ox: 0, oy: -1, z: 3.6, angleDelta: -1 },
-    { ox: 8, oy: 2, z: 4.2, angleDelta: 20 },
+    { ox: -8, oy: 2, z: 6, angleDelta: -22 },
+    { ox: 0, oy: -1, z: 7.5, angleDelta: -1 },
+    { ox: 8, oy: 2, z: 9, angleDelta: 20 },
   ],
 ];
 
@@ -308,7 +308,7 @@ export const TalismanStack3D: React.FC<{
         />
       )}
 
-      {/* Tối đa 3 lá bùa đại diện xếp xòe */}
+      {/* Tối đa 3 lá bùa đại diện xếp xòe — tách vị trí 3D tĩnh và animation đập xuống để không bị biến mất trên Chromium */}
       {visible.map((stamp, idx) => {
         const slot = layoutGroup[idx];
         const finalAngle =
@@ -316,26 +316,30 @@ export const TalismanStack3D: React.FC<{
         return (
           <div
             key={stamp.id}
-            className="talisman-3d-body"
-            style={
-              {
-                '--talisman-angle': `${finalAngle}deg`,
-                '--talisman-ox': `${slot.ox}px`,
-                '--talisman-oy': `${slot.oy}px`,
-                '--talisman-z': `${slot.z}px`,
-              } as React.CSSProperties
-            }
+            style={{
+              position: 'absolute',
+              left: 0,
+              top: 0,
+              width: '34px',
+              height: '52px',
+              marginLeft: '-17px',
+              marginTop: '-26px',
+              transform: `translate3d(${slot.ox}px, ${slot.oy}px, ${slot.z}px) rotateZ(${finalAngle}deg)`,
+              transformStyle: 'preserve-3d',
+            }}
           >
-            {!imgFailed ? (
-              <img
-                src="/images/talisman.png"
-                alt="Lá bùa"
-                onError={() => setImgFailed(true)}
-                className="w-8 h-12 object-contain select-none"
-              />
-            ) : (
-              <FallbackTalismanSvg />
-            )}
+            <div className="talisman-3d-slam flex items-center justify-center">
+              {!imgFailed ? (
+                <img
+                  src="/images/talisman.png"
+                  alt="Lá bùa"
+                  onError={() => setImgFailed(true)}
+                  className="w-full h-full object-contain select-none"
+                />
+              ) : (
+                <FallbackTalismanSvg />
+              )}
+            </div>
           </div>
         );
       })}
@@ -345,8 +349,8 @@ export const TalismanStack3D: React.FC<{
         style={{
           position: 'absolute',
           left: 0,
-          top: '20px',
-          transform: 'translate(-50%, -50%) translateZ(5px)',
+          top: '22px',
+          transform: 'translate(-50%, -50%) translateZ(11px)',
         }}
       >
         <span className="px-1.5 py-[1px] rounded bg-[#7f1d1d] text-[#fef08a] border border-[#1e293b] text-[8px] font-display font-black leading-tight whitespace-nowrap">

@@ -29,6 +29,7 @@ interface UtilityRollModalProps {
   cellName?: string | null;
   isOwnerMe?: boolean;
   hidden?: boolean;
+  nonBlocking?: boolean;
   onMinimize?: () => void;
   onRoll: () => void;
   onComplete: () => void;
@@ -94,6 +95,7 @@ export const UtilityRollModal: React.FC<UtilityRollModalProps> = ({
   cellName,
   isOwnerMe = false,
   hidden = false,
+  nonBlocking = false,
   onMinimize,
   onRoll,
   onComplete,
@@ -148,11 +150,17 @@ export const UtilityRollModal: React.FC<UtilityRollModalProps> = ({
 
   return (
     <div
-      className={`absolute inset-0 z-[110] items-center justify-center bg-slate-950/60 backdrop-blur-sm pointer-events-auto p-4 ${
-        hidden ? 'hidden' : 'flex'
-      }`}
+      className={`absolute inset-0 z-[110] items-center justify-center p-4 ${
+        nonBlocking
+          ? 'pointer-events-none'
+          : 'bg-slate-950/60 backdrop-blur-sm pointer-events-auto'
+      } ${hidden ? 'hidden' : 'flex'}`}
     >
-      <div className="bg-modal-tactile rounded-2xl max-w-sm w-full overflow-hidden text-center relative">
+      <div
+        className={`bg-modal-tactile rounded-2xl max-w-sm w-full overflow-hidden text-center relative pointer-events-auto ${
+          nonBlocking ? 'shadow-[0_24px_48px_rgba(15,23,42,0.45)]' : ''
+        }`}
+      >
         <div className="bg-emerald-600 px-5 py-3.5 border-b-2 border-slate-900 flex items-center justify-center gap-2 text-white font-display font-extrabold text-lg uppercase tracking-wider">
           <Zap className="w-5 h-5 text-amber-300 shrink-0" />
           <span className="truncate">{displayCellName}</span>

@@ -72,6 +72,7 @@ import {
   Minimize2,
   Maximize2,
   Wallet,
+  Settings,
 } from 'lucide-react';
 
 export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { sessionId: string; playerId: string, role?: string }) {
@@ -1840,25 +1841,28 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
     setIsModalMinimized(false);
   }, [activeModalKey]);
 
-  const hasPrimaryModalOpen =
-    !!currentLandedCell ||
-    !!activeCard ||
+  const isMyActionTurn =
+    !!currentTurnId && currentTurnId === currentPlayerId && !isSpectator;
+
+  const hasMyActionModalOpen =
     isJailModalOpen ||
     !!taxPopup ||
-    !!utilityRollPending ||
-    !!utilityRollResult ||
     isAuctionModalOpen ||
     !!voteEndData?.isOpen ||
     isGameOver ||
-    !!dice3DData?.isOpen;
+    (isMyActionTurn &&
+      (!!currentLandedCell ||
+        !!activeCard ||
+        !!utilityRollPending ||
+        !!utilityRollResult));
 
-  const isPrimaryModalVisible = hasPrimaryModalOpen && !isModalMinimized;
+  const isMyBlockingModalVisible = hasMyActionModalOpen && !isModalMinimized;
 
   useEffect(() => {
-    if (isPrimaryModalVisible && interactionMode !== 'idle') {
+    if (isMyBlockingModalVisible && interactionMode !== 'idle') {
       setInteractionMode('idle');
     }
-  }, [isPrimaryModalVisible, interactionMode]);
+  }, [isMyBlockingModalVisible, interactionMode]);
 
   const myUsername = myPlayer?.user?.username || 'Người chơi';
 
@@ -1969,7 +1973,7 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
   }, []);
 
   const hasBlockingModal = Boolean(
-    isPrimaryModalVisible || isRolling || isPawnAnimating || inspectedCell
+    isMyBlockingModalVisible || isRolling || isPawnAnimating || inspectedCell
   );
 
   const getCellOwnershipInfo = (position: number) => {
@@ -2104,14 +2108,14 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
             }}
             onProjectileArrive={handleProjectileArrive}
             onCellHover={(pos, x, y) => {
-              if (pos === null || isDraggingBoard || isPrimaryModalVisible) {
+              if (pos === null || isDraggingBoard || isMyBlockingModalVisible) {
                 setHoveredCell(null);
               } else {
                 setHoveredCell({ position: pos, x, y });
               }
             }}
             onCellClick={(pos) => {
-              if (isPrimaryModalVisible) return;
+              if (isMyBlockingModalVisible) return;
               if (interactionMode === 'talisman') {
                 setHoveredCell(null);
                 void handlePlaceTalismanOnTile(pos);
@@ -2238,9 +2242,9 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
         </button>
       </div>
 
-      {/* ── Unified Right-Side HUD Column (Không bao giờ đè nhau) ───────────── */}
-      <div className="absolute top-5 right-6 bottom-5 w-80 z-40 flex flex-col gap-3 pointer-events-none">
-        {/* 1. Thanh hành động phòng + Menu Dev Tools thu gọn */}
+      {/* ── Unified Right-Side HUD Column (Không bao giờ đè nhau, luôn tương tác được khi đối thủ mở popup) ── */}
+      <div className="absolute top-5 right-6 bottom-5 w-80 z-[135] flex flex-col gap-3 pointer-events-none">
+        {/* 1. Thanh hành động phòng + Nút Cài đặt + Menu Dev Tools thu gọn */}
         <div className="flex items-center justify-end gap-2 pointer-events-auto relative shrink-0">
           {showDevToolsButton && (
             <button
@@ -2253,6 +2257,16 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
               <Wrench className="w-4 h-4" />
             </button>
           )}
+
+          <button
+            type="button"
+            onClick={() => setIsSettingsOpen(true)}
+            aria-label="Cài đặt"
+            title="Cài đặt âm thanh"
+            className="bg-panel-tactile w-9 h-9 rounded-2xl flex items-center justify-center text-slate-800 hover:bg-[#f3ede0] transition-colors cursor-pointer shrink-0"
+          >
+            <Settings className="w-4 h-4" />
+          </button>
 
           {!isSpectator && (
             <button
@@ -2474,8 +2488,8 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
 
         {/* 3. Khối trạng thái lượt + Số dư của bạn + Nút Lắc Xúc Xắc */}
         <div className="flex flex-col gap-2.5 pointer-events-auto shrink-0">
-          {/* Menu tương tác xã hội (Dán bùa & Ném đồ) ngay phía trên panel Số dư */}
-          {!isSpectator && !isPrimaryModalVisible && !isGameOver && (
+          {/* Menu tương tác xã hội (Dán bùa & Ném đồ) ngay phía trên panel Số dư — không bị tắt khi đối thủ mở popup */}
+          {!isSpectator && !isMyBlockingModalVisible && !isGameOver && (
             <SocialInteractionBar
               mode={interactionMode}
               selectedItem={selectedThrowItem}
@@ -2637,12 +2651,13 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
           <UtilityRollModal
             pending={utilityRollPending}
             result={utilityRollResult}
-            isMyTurn={currentTurnId === currentPlayerId && !isSpectator}
+            isMyTurn={isMyActionTurn}
             currentTurnName={currentTurnName}
             ownerName={utilityOwnerName}
             cellName={utilityCellName}
             isOwnerMe={Boolean(resolvedOwner?.id && resolvedOwner.id === currentPlayerId)}
             hidden={isModalMinimized}
+            nonBlocking={!isMyActionTurn}
             onMinimize={() => setIsModalMinimized(true)}
             onRoll={handleRollUtility}
             onComplete={() => {
@@ -2691,6 +2706,7 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
             cardType={cardType}
             originRef={cardType === 'CHANCE' ? chanceDeckRef : chestDeckRef}
             hidden={isModalMinimized}
+            nonBlocking={!isMyActionTurn}
           >
             <div className="bg-modal-tactile rounded-2xl w-full overflow-hidden text-center relative">
               <div
@@ -3004,11 +3020,17 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
 
           return (
             <div
-              className={`absolute inset-0 z-[100] items-center justify-center bg-slate-950/60 backdrop-blur-sm p-4 ${
-                isModalMinimized ? 'hidden' : 'flex'
-              }`}
+              className={`absolute inset-0 z-[100] items-center justify-center p-4 ${
+                isMyActionTurn
+                  ? 'bg-slate-950/60 backdrop-blur-sm'
+                  : 'pointer-events-none'
+              } ${isModalMinimized ? 'hidden' : 'flex'}`}
             >
-              <div className="bg-modal-tactile rounded-2xl w-full max-w-sm overflow-hidden relative">
+              <div
+                className={`bg-modal-tactile rounded-2xl w-full max-w-sm overflow-hidden relative pointer-events-auto ${
+                  !isMyActionTurn ? 'shadow-[0_24px_48px_rgba(15,23,42,0.45)]' : ''
+                }`}
+              >
                 {colorBar && <div className={`h-4 w-full ${colorBar} border-b-2 border-slate-900`} />}
 
                 <div className="px-6 pt-4 pb-6 space-y-3">
@@ -3139,14 +3161,16 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
 
         return (
           <div
-            className={`absolute inset-0 z-[100] items-center justify-center bg-slate-950/60 backdrop-blur-sm p-4 ${
-              isModalMinimized ? 'hidden' : 'flex'
-            }`}
+            className={`absolute inset-0 z-[100] items-center justify-center p-4 ${
+              isMyActionTurn
+                ? 'bg-slate-950/60 backdrop-blur-sm'
+                : 'pointer-events-none'
+            } ${isModalMinimized ? 'hidden' : 'flex'}`}
           >
             <div
-              className={`bg-modal-tactile rounded-2xl w-full overflow-hidden relative transition-all duration-200 ${
+              className={`bg-modal-tactile rounded-2xl w-full overflow-hidden relative transition-all duration-200 pointer-events-auto ${
                 isDetailsExpanded ? 'max-w-lg' : 'max-w-sm'
-              }`}
+              } ${!isMyActionTurn ? 'shadow-[0_24px_48px_rgba(15,23,42,0.45)]' : ''}`}
             >
               {/* Color bar */}
               {colorBar && <div className={`h-4 w-full ${colorBar} border-b-2 border-slate-900`} />}
@@ -3492,7 +3516,7 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
 
 
       {/* ── Floating Hover Tooltip (nằm ngoài không gian 3D để chữ luôn sắc nét) ── */}
-      {hoveredCell && !isDraggingBoard && !isPrimaryModalVisible && (() => {
+      {hoveredCell && !isDraggingBoard && !isMyBlockingModalVisible && (() => {
         const cell = boardData.find((c) => c.position === hoveredCell.position);
         if (!cell) return null;
         const { owner, property } = getCellOwnershipInfo(cell.position);
@@ -3540,7 +3564,7 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
       })()}
 
       {/* ── Inspected Cell Modal (Tra cứu chi tiết ô đất — tách biệt với Property Modal lượt đi) ── */}
-      {inspectedCell && !isPrimaryModalVisible && (() => {
+      {inspectedCell && !isMyBlockingModalVisible && (() => {
         const cell = inspectedCell;
         const { owner, property } = getCellOwnershipInfo(cell.position);
         const rentInfo = getCurrentRentInfo(cell, owner, property);
@@ -3560,7 +3584,7 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
 
         return (
           <div
-            className="fixed inset-0 z-[125] flex items-center justify-center bg-slate-950/55 backdrop-blur-sm p-4"
+            className="fixed inset-0 z-[140] flex items-center justify-center bg-slate-950/55 backdrop-blur-sm p-4"
             onClick={() => setInspectedCell(null)}
           >
             <div
@@ -3828,6 +3852,10 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
           isOpen={dice3DData.isOpen}
           dice1={dice3DData.dice1}
           dice2={dice3DData.dice2}
+          nonBlocking={
+            !!dice3DData.moveData?.playerId &&
+            dice3DData.moveData.playerId !== currentPlayerId
+          }
           onComplete={handleDice3DComplete}
         />
       )}

@@ -6,6 +6,7 @@ interface FlyingCardModalProps {
   cardType: 'CHANCE' | 'COMMUNITY_CHEST';
   originRef: React.RefObject<HTMLDivElement | null>;
   hidden?: boolean;
+  nonBlocking?: boolean;
   children: React.ReactNode;
 }
 
@@ -16,6 +17,7 @@ export const FlyingCardModal: React.FC<FlyingCardModalProps> = ({
   cardType,
   originRef,
   hidden = false,
+  nonBlocking = false,
   children,
 }) => {
   const isChance = cardType === 'CHANCE';
@@ -104,10 +106,12 @@ export const FlyingCardModal: React.FC<FlyingCardModalProps> = ({
     <div
       className={`fixed inset-0 z-[130] items-center justify-center p-4 ${
         hidden ? 'hidden' : 'flex'
-      }`}
+      } ${nonBlocking ? 'pointer-events-none' : ''}`}
     >
-      {/* Lớp nền mờ hiện dần để vẫn kịp nhìn thẻ bay ra từ mặt bàn */}
-      <div className="absolute inset-0 bg-slate-950/60 backdrop-blur-sm animate-backdrop-fade" />
+      {/* Lớp nền mờ chỉ bật khi là lượt hành động của chính mình để không chặn tương tác bàn cờ ở lượt đối thủ */}
+      {!nonBlocking && (
+        <div className="absolute inset-0 bg-slate-950/60 backdrop-blur-sm animate-backdrop-fade" />
+      )}
 
       <div className="flying-card-stage relative z-10 max-w-sm w-full">
         <div ref={flightRef} className="w-full will-change-transform">

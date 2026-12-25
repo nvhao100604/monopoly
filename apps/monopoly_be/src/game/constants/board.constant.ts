@@ -179,6 +179,34 @@ export const CHANCE_CARDS: GameCard[] = [
     action: CardAction.MONEY,
     value: -50,
   },
+  {
+    id: 'CH_DA_LAM_GI_DAU',
+    type: CardType.CHANCE,
+    text: 'Đã làm gì đâu, đã chạm vào đâu mà vận may tự đổ tới! Mỗi người chơi vui vẻ chuyển $30 xin vía.',
+    action: CardAction.COLLECT_FROM_ALL_PLAYERS,
+    value: 30,
+  },
+  {
+    id: 'CH_BLIND_BOX',
+    type: CardType.CHANCE,
+    text: 'Nhân phẩm bùng nổ, xé túi mù trúng ngay Secret! Sang tay chốt nhanh được $120.',
+    action: CardAction.MONEY,
+    value: 120,
+  },
+  {
+    id: 'CH_THANG_DOI',
+    type: CardType.CHANCE,
+    text: 'Thắng đời 1-0, mập mờ lì xì $100!',
+    action: CardAction.MONEY,
+    value: 100,
+  },
+  {
+    id: 'CH_CUA_LAI_VO_BAU',
+    type: CardType.CHANCE,
+    text: 'Cua lại vợ bầu, bay thẳng về ô Bắt Đầu nhận trọn $200!',
+    action: CardAction.MOVE_TO,
+    value: 0,
+  },
 ];
 
 export const COMMUNITY_CHEST_CARDS: GameCard[] = [
@@ -292,6 +320,34 @@ export const COMMUNITY_CHEST_CARDS: GameCard[] = [
     text: 'Đi chơi quên tắt điều hòa, hóa đơn điện tháng này tăng vọt. Đóng $30.',
     action: CardAction.MONEY,
     value: -30,
+  },
+  {
+    id: 'CC_KPI_CUOI_NAM',
+    type: CardType.COMMUNITY_CHEST,
+    text: 'Chạy nước rút KPI cuối năm. Nhận ngay $150!',
+    action: CardAction.MONEY,
+    value: 150,
+  },
+  {
+    id: 'CC_NGOAN_XINH_YEU',
+    type: CardType.COMMUNITY_CHEST,
+    text: 'Cả ván sống ngoan xinh yêu, chưa từng xù tiền tô của ai nên được hội đồng phố thưởng nóng $90.',
+    action: CardAction.MONEY,
+    value: 90,
+  },
+  {
+    id: 'CC_COI_TAROT',
+    type: CardType.COMMUNITY_CHEST,
+    text: 'Thu nhẹ mỗi người chơi $20 phí coi tarot!',
+    action: CardAction.COLLECT_FROM_ALL_PLAYERS,
+    value: 20,
+  },
+  {
+    id: 'CC_ONG_BA_GANH',
+    type: CardType.COMMUNITY_CHEST,
+    text: 'Ông bà gánh còng lưng! Phát hiện ny ngoại tình đỡ tốn $60 tiền quà giáng sinh.',
+    action: CardAction.MONEY,
+    value: 60,
   },
 ];
 

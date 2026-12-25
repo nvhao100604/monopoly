@@ -1,7 +1,8 @@
 'use client';
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { apiService } from '@/game/services/api.service';
+import { apiService, ApiRequestError } from '@/game/services/api.service';
+import { broadcastTabEvent, subscribeTabEvents } from '@/game/utils/tabSync';
 import { Dices, Send, CheckCircle2, ArrowLeft, RotateCw } from 'lucide-react';
 
 type AuthStep = 'email' | 'otp';
@@ -16,14 +17,38 @@ export default function AuthPage() {
   const [loading, setLoading] = useState(false);
   const [countdown, setCountdown] = useState(0);
 
-  // Nếu đã có JWT hợp lệ → redirect ngay sang lobby
+  // Nếu đã có JWT hợp lệ → redirect ngay sang lobby (chỉ xóa JWT khi lỗi 401/403, không xóa khi lỗi mạng tạm thời)
   useEffect(() => {
     const token = localStorage.getItem('monopoly_jwt');
     if (!token) return;
     apiService
       .getMe()
       .then(() => router.replace('/lobby'))
-      .catch(() => localStorage.removeItem('monopoly_jwt'));
+      .catch((err: unknown) => {
+        if (
+          err instanceof ApiRequestError &&
+          (err.status === 401 || err.status === 403)
+        ) {
+          localStorage.removeItem('monopoly_jwt');
+        }
+      });
+  }, [router]);
+
+  // Đồng bộ đa tab: nếu người dùng vừa đăng nhập hoặc vào phòng ở tab khác thì tự chuyển trang ngay
+  useEffect(() => {
+    return subscribeTabEvents((event) => {
+      if (event.type === 'AUTH_LOGIN') {
+        router.replace('/lobby');
+      } else if (event.type === 'ROOM_JOINED') {
+        const serialized = JSON.stringify({
+          sessionId: event.sessionId,
+          playerId: event.playerId,
+          role: event.role,
+        });
+        sessionStorage.setItem('monopoly_session', serialized);
+        router.replace('/game');
+      }
+    });
   }, [router]);
 
   // Đếm ngược resend OTP
@@ -61,6 +86,7 @@ export default function AuthPage() {
     try {
       const result = await apiService.verifyOtp(email, otp);
       localStorage.setItem('monopoly_jwt', result.access_token);
+      broadcastTabEvent({ type: 'AUTH_LOGIN', token: result.access_token });
       router.replace('/lobby');
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : String(err);

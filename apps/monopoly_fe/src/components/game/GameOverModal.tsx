@@ -1,5 +1,6 @@
 import React from 'react';
 import { Trophy, Crown, Medal, Skull, Home, BarChart2 } from 'lucide-react';
+import { broadcastTabEvent } from '@/game/utils/tabSync';
 
 interface GameOverModalProps {
   isOpen: boolean;
@@ -17,6 +18,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
   const handleReturnToLobby = () => {
     localStorage.removeItem('monopoly_active_session');
     sessionStorage.removeItem('monopoly_session');
+    broadcastTabEvent({ type: 'ROOM_LEFT' });
     window.location.href = '/lobby';
   };
 

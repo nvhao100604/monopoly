@@ -2,6 +2,12 @@
 
 Game Cờ Tỷ Phú (**Monopoly**) multiplayer thời gian thực chơi trực tiếp trên trình duyệt, xây dựng với **NestJS + Socket.io** (Backend), **Next.js (App Router) + Phaser 3** (Frontend), và **Neon PostgreSQL + Prisma 7** (Database).
 
+<p align="center">
+  <img src=".docs/images/gameplay-isometric.png" alt="Giao diện game Monopoly — bàn cờ 3D góc nhìn Isometric, Chat, Tài sản và Lắc xúc xắc" width="100%" />
+  <br />
+  <em>Giao diện trong game (góc nhìn Isometric): bàn cờ 3D, xấp thẻ Cơ Hội / Khí Vận, khung Chat, danh sách Tài sản và nút Lắc xúc xắc.</em>
+</p>
+
 ---
 
 ## 🌟 Tính năng nổi bật
@@ -137,18 +143,18 @@ Mở [http://localhost:8080](http://localhost:8080) trên trình duyệt để t
 
 ---
 
-## ☁️ Deploy Production (Render / Railway + Vercel + Neon)
+## ☁️ Deploy Production (Render + Vercel + Neon)
 
 Dự án được quản lý dạng **Monorepo** trong 1 GitHub repository duy nhất (`nvhao100604/monopoly`), triển khai Backend và Frontend độc lập:
 
-### 1. Backend trên Render hoặc Railway
+### 1. Backend trên Render
 - **Root Directory**: `apps/monopoly_be`
 - **Dockerfile Path**: `Dockerfile` (bên trong `apps/monopoly_be`)
 - **Environment Variables**:
   - `DATABASE_URL` (Neon pooled) & `DIRECT_URL` (Neon direct)
   - `JWT_SECRET`, `JWT_EXPIRES_IN`
   - `CORS_ORIGINS`: Danh sách domain Frontend được phép, phân cách bởi dấu phẩy (ví dụ: `https://monopolyvh.vercel.app,https://monopolyfe.vercel.app,http://localhost:8080`)
-  - `BREVO_API_KEY`, `MAIL_FROM_EMAIL`, `MAIL_FROM_NAME`: Khuyến nghị dùng trên Render/Railway để gửi OTP qua HTTPS cổng `443`, tránh bị nhà cung cấp cloud chặn cổng SMTP (có thể cấu hình thêm `GMAIL_USER` / `GMAIL_APP_PASSWORD` cho môi trường local).
+  - `BREVO_API_KEY`, `MAIL_FROM_EMAIL`, `MAIL_FROM_NAME`: Khuyến nghị dùng trên Render để gửi OTP qua HTTPS cổng `443`, tránh bị nhà cung cấp cloud chặn cổng SMTP (có thể cấu hình thêm `GMAIL_USER` / `GMAIL_APP_PASSWORD` cho môi trường local).
 
 ### 2. Frontend trên Vercel
 - **Root Directory**: `apps/monopoly_fe`

@@ -20,7 +20,7 @@ Dịch vụ Backend cho trò chơi Monopoly multiplayer thời gian thực, xây
   - Bỏ qua lượt người chơi `OFFLINE` sau 60 giây (`SKIP_OFFLINE_TURN`), cron tự động **kick người chơi `OFFLINE` quá 10 phút** khỏi phòng (`kickStaleOfflinePlayers`) và quét dọn các phòng bỏ hoang quá 30 phút (`RoomCleanupScheduler`).
 - **Authentication, Mail & Bảo mật**:
   - Xác thực **Passwordless OTP + JWT** (`Passport-JWT`).
-  - `MailService`: Ưu tiên gửi OTP qua **Brevo HTTP API (HTTPS cổng 443)** để vận hành ổn định trên Render/Railway (không bị timeout cổng SMTP), tự fallback về **Gmail SMTP (Nodemailer)** ở local khi không đặt `BREVO_API_KEY`.
+  - `MailService`: Ưu tiên gửi OTP qua **Brevo HTTP API (HTTPS cổng 443)** để vận hành ổn định trên Render (không bị timeout cổng SMTP), tự fallback về **Gmail SMTP (Nodemailer)** ở local khi không đặt `BREVO_API_KEY`.
   - `ProxyAwareThrottlerGuard` (tách bucket theo IP thật sau proxy + email cho `/auth/send-otp`), `WsThrottlerGuard` cho Socket.io, `LatencyLoggingInterceptor` cảnh báo sự kiện chậm >200ms, ghi nhật ký giao dịch tách luồng (`TransactionLedgerService`), và cấu hình `CORS_ORIGINS` linh hoạt (`cors.config.ts`).
 
 ## 🛠 Công Nghệ Sử Dụng

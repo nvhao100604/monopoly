@@ -39,3 +39,5 @@ backups/
 Thumbs.db
 *.pem
 .vercel
+.claude/
+.kilo/

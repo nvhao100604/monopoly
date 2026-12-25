@@ -1,9 +1,0 @@
-{
-    "watch": true,
-    "auto_execute": false,
-    "theme": "dark",
-    "ignored_commands": [
-        "rm -rf",
-        "drop database"
-    ]
-}

@@ -122,6 +122,26 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
         username: bound.username,
         isTyping: false,
       });
+
+      // Nếu cùng người chơi này vẫn còn một tab/socket khác đang mở trong cùng phòng,
+      // giữ nguyên trạng thái ONLINE và trỏ lại socketId DB về socket còn sống (không đánh dấu OFFLINE hay hủy đấu giá).
+      let remainingSocketId: string | null = null;
+      for (const [sockId, info] of this.socketPlayers.entries()) {
+        if (
+          info.gameSessionId === bound.gameSessionId &&
+          info.playerId === bound.playerId
+        ) {
+          remainingSocketId = sockId;
+          break;
+        }
+      }
+
+      if (remainingSocketId) {
+        await this.roomService
+          .markPlayerOnline(bound.playerId, remainingSocketId)
+          .catch(() => {});
+        return;
+      }
     }
     const offlineInfo = await this.roomService.markPlayerOffline(client.id);
     if (offlineInfo) {

@@ -29,17 +29,17 @@ Nếu không chắc feature thuộc phase nào sau khi áp bảng trên → hỏ
 - Multiplayer real-time qua Socket.io + reconnection (đồng bộ lại GameState khi F5/rớt mạng).
 - Auth: JWT login, lưu lịch sử thắng/thua vào DB.
 
-## P2 — Quan trọng nhưng không chặn ra mắt (đã ra mắt, đang hoàn thiện)
+## P2 — Quan trọng nhưng không chặn ra mắt (đã hoàn thành)
 
-- Hệ thống Đấu Giá (Auction) khi có người bỏ qua không mua đất.
+- Hệ thống Đấu Giá (Auction) khi có người bỏ qua không mua đất (khởi điểm +50%, bỏ qua tù/offline, tự hủy khi mất kết nối).
 - Tuyên bố Phá Sản (Bankruptcy) + Vote End Game (75% đồng ý).
 - Spectator Mode & mở rộng 8 người chơi.
-- **Sprint 5 — Giai đoạn 4: UI/UX Polish** (Feedback, Animation timing, Trạng thái kết nối, Responsive) — chưa làm.
-- **Sprint 5 — Giai đoạn 5: Backend Optimization** (đo độ trễ Socket, dọn dẹp memory, Rate limit, Index DB) — chưa làm.
+- **Sprint 5 — Giai đoạn 4: UI/UX Polish** (3D Diorama, Tactile UI, Chat Real-time, Tương tác xã hội Bùa/Ném đồ, Âm thanh BGM/SFX) — đã hoàn thành.
+- **Sprint 5 — Giai đoạn 5: Backend Optimization** (đo độ trễ Socket, dọn dẹp memory, Rate limit, Index DB) — đã hoàn thành.
 
-## P3 — Mở rộng, phụ thuộc bên thứ ba, hoặc chưa chắc cần
+## P3 — Mở rộng, phụ thuộc bên thứ ba, hoặc tài liệu hóa
 
-- **Sprint 5 — Giai đoạn 6: Hoàn thiện README & Documentation** — chưa làm, không chặn vận hành production hiện tại.
+- **Sprint 5 — Giai đoạn 6: Hoàn thiện README & Documentation** — đã hoàn thành.
 
 ---
 

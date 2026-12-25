@@ -190,6 +190,6 @@
 - [x] Giai đoạn 2: Deploy Frontend (Vercel) & trỏ API/Socket về Backend.
 - [x] Giai đoạn 3: Test end-to-end trên production (Realtime sync, Reconnection, Edge cases).
 - [x] Giai đoạn 4: UI/UX Polish (Overhaul giao diện frontend theo **Vibrant Sky & Candy Theme** — phong cách Monopoly GO!: nền Sky `#38BDF8`, container Bright White Pop, chữ Slate `#0F172A` tương phản cao, nút bấm 3D Glossy Candy, Lucide SVG Vector icons).
-- [ ] Giai đoạn 5: Backend Optimization (Đo độ trễ Socket, dọn dẹp memory, Rate limit, Index DB).
-- [ ] Giai đoạn 6: Hoàn thiện README & Documentation.
+- [x] Giai đoạn 5: Backend Optimization (Đo độ trễ Socket, dọn dẹp memory, Rate limit, Index DB).
+- [x] Giai đoạn 6: Hoàn thiện README & Documentation (cập nhật đồng bộ `README.md`, `apps/monopoly_be/README.md`, `apps/monopoly_fe/README.md`).
 

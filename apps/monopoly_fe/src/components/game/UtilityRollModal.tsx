@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { Coins, Dices, Minimize2, UserCheck, X, Zap } from 'lucide-react';
+import { soundManager } from '@/game/utils/soundManager';
 
 export interface UtilityRollPending {
   multiplier: number;
@@ -112,6 +113,7 @@ export const UtilityRollModal: React.FC<UtilityRollModalProps> = ({
 
     setRolled(false);
     setSettled(false);
+    soundManager.playDiceRoll();
 
     let raf2 = 0;
     const raf1 = requestAnimationFrame(() => {

@@ -158,33 +158,79 @@ class SoundManager {
     }
   }
 
+  /**
+   * Chạy callback tổng hợp âm thanh khi AudioContext chắc chắn đã ở trạng thái 'running',
+   * tránh việc osc.start/stop bị nuốt mất khi ctx.resume() chưa kịp hoàn tất.
+   */
+  withRunningAudioContext(cb: (ctx: AudioContext, vol: number) => void): void {
+    try {
+      const vol = this.getEffectiveSfxVolume();
+      if (vol <= 0) return;
+      const ctx = this.getAudioContext();
+      if (!ctx) return;
+
+      if (ctx.state === 'running') {
+        cb(ctx, vol);
+        return;
+      }
+
+      void ctx
+        .resume()
+        .then(() => {
+          const latestVol = this.getEffectiveSfxVolume();
+          if (latestVol > 0 && ctx.state === 'running') {
+            try {
+              cb(ctx, latestVol);
+            } catch {
+              // Bỏ qua an toàn
+            }
+          }
+        })
+        .catch(() => {});
+    } catch {
+      // Bỏ qua an toàn
+    }
+  }
+
+  private unlockWebAudio(): void {
+    try {
+      const ctx = this.getAudioContext();
+      if (!ctx) return;
+      // Phát 1 mẫu im lặng siêu ngắn trong user gesture để mở khóa hoàn toàn đầu ra âm thanh trên Chrome/Safari
+      const buffer = ctx.createBuffer(1, 1, 22050);
+      const source = ctx.createBufferSource();
+      source.buffer = buffer;
+      source.connect(ctx.destination);
+      source.start(0);
+    } catch {
+      // Bỏ qua an toàn
+    }
+  }
+
   private bindBrowserLifecycle(): void {
     if (this.lifecycleBound || typeof window === 'undefined') return;
     this.lifecycleBound = true;
 
-    const handleFirstInteraction = () => {
-      this.autoplayUnlocked = true;
-      window.removeEventListener('pointerdown', handleFirstInteraction, true);
-      window.removeEventListener('keydown', handleFirstInteraction, true);
+    const unlockEvents = ['pointerdown', 'click', 'touchend', 'keydown'] as const;
 
-      try {
-        if (this.audioCtx && this.audioCtx.state === 'suspended') {
-          void this.audioCtx.resume().catch(() => {});
-        }
-      } catch {
-        // Bỏ qua an toàn
+    const handleFirstInteraction = () => {
+      const wasUnlocked = this.autoplayUnlocked;
+      this.autoplayUnlocked = true;
+      this.unlockWebAudio();
+
+      if (!wasUnlocked) {
+        this.applyBgmState(true, BGM_FADE_IN_MS);
       }
 
-      this.applyBgmState(true, BGM_FADE_IN_MS);
+      if (this.audioCtx && this.audioCtx.state === 'running') {
+        unlockEvents.forEach((evt) => {
+          window.removeEventListener(evt, handleFirstInteraction, true);
+        });
+      }
     };
 
-    window.addEventListener('pointerdown', handleFirstInteraction, {
-      capture: true,
-      passive: true,
-    });
-    window.addEventListener('keydown', handleFirstInteraction, {
-      capture: true,
-      passive: true,
+    unlockEvents.forEach((evt) => {
+      window.addEventListener(evt, handleFirstInteraction, true);
     });
 
     document.addEventListener('visibilitychange', () => {
@@ -318,76 +364,111 @@ class SoundManager {
   }
 
   /**
-   * Tiếng bước nhảy mềm ("tốc/bụp") khớp nhịp quân cờ 3D nhảy qua từng ô.
+   * Tiếng lắc xúc xắc lạch cạch ngắn trên khay gỗ khi mở Dice3DModal / UtilityRollModal.
+   */
+  playDiceRoll(): void {
+    this.withRunningAudioContext((ctx, vol) => {
+      const now = ctx.currentTime;
+      const taps = [0, 0.065, 0.14, 0.23, 0.34, 0.47];
+
+      taps.forEach((offset, idx) => {
+        const start = now + offset;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        const freq = 520 + ((idx * 137) % 260);
+
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(freq, start);
+        osc.frequency.exponentialRampToValueAtTime(185, start + 0.045);
+
+        const amp = (0.36 - idx * 0.03) * vol;
+        gain.gain.setValueAtTime(0.0001, start);
+        gain.gain.linearRampToValueAtTime(Math.max(0.12 * vol, amp), start + 0.004);
+        gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.052);
+
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(start);
+        osc.stop(start + 0.058);
+      });
+    });
+  }
+
+  /**
+   * Tiếng bước nhảy quân cờ gỗ rõ nét ("tốc/bụp") khớp nhịp 3D nhảy qua từng ô.
    * - stepIndex tăng nhẹ cao độ theo từng bước liên tiếp trong cùng lượt đi.
    * - isLanding thêm nhịp tiếp đất trầm gọn ở ô đích.
    */
   playPawnHop(stepIndex = 0, isLanding = false): void {
-    try {
-      const vol = this.getEffectiveSfxVolume();
-      if (vol <= 0) return;
-      const ctx = this.getAudioContext();
-      if (!ctx) return;
-
+    this.withRunningAudioContext((ctx, vol) => {
       const now = ctx.currentTime;
       const clampedStep = Math.max(0, Math.min(12, stepIndex));
       const pitchFactor = Math.pow(1.045, clampedStep);
-      const startFreq = (isLanding ? 255 : 295) * pitchFactor;
-      const endFreq = (isLanding ? 115 : 155) * pitchFactor;
+      const startFreq = (isLanding ? 380 : 440) * pitchFactor;
+      const endFreq = (isLanding ? 155 : 195) * pitchFactor;
 
-      // Nhịp bật nhảy chính (mềm, gỗ/nỉ)
+      // 1. Thân âm gỗ bật nhảy rõ trên cả loa laptop
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = 'triangle';
       osc.frequency.setValueAtTime(startFreq, now);
-      osc.frequency.exponentialRampToValueAtTime(endFreq, now + 0.068);
+      osc.frequency.exponentialRampToValueAtTime(endFreq, now + 0.075);
 
       gain.gain.setValueAtTime(0.0001, now);
-      gain.gain.linearRampToValueAtTime(0.14 * vol, now + 0.008);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.078);
+      gain.gain.linearRampToValueAtTime(0.45 * vol, now + 0.007);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.088);
 
       osc.connect(gain);
       gain.connect(ctx.destination);
       osc.start(now);
-      osc.stop(now + 0.085);
+      osc.stop(now + 0.095);
 
-      // Nếu là bước cuối dừng ở ô đích, thêm tiếng tiếp đất trầm nhẹ
+      // 2. Transient gõ nhẹ ở đầu bước để tạo cảm giác quân cờ chạm mặt bàn
+      const clickOsc = ctx.createOscillator();
+      const clickGain = ctx.createGain();
+      clickOsc.type = 'sine';
+      clickOsc.frequency.setValueAtTime(startFreq * 2.1, now);
+      clickOsc.frequency.exponentialRampToValueAtTime(startFreq * 0.9, now + 0.024);
+
+      clickGain.gain.setValueAtTime(0.0001, now);
+      clickGain.gain.linearRampToValueAtTime(0.24 * vol, now + 0.003);
+      clickGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.028);
+
+      clickOsc.connect(clickGain);
+      clickGain.connect(ctx.destination);
+      clickOsc.start(now);
+      clickOsc.stop(now + 0.032);
+
+      // 3. Nếu là bước cuối dừng ở ô đích, thêm tiếng tiếp đất chắc gọn
       if (isLanding) {
-        const landStart = now + 0.055;
+        const landStart = now + 0.06;
         const thud = ctx.createOscillator();
         const thudGain = ctx.createGain();
-        thud.type = 'sine';
-        thud.frequency.setValueAtTime(165, landStart);
-        thud.frequency.exponentialRampToValueAtTime(78, landStart + 0.08);
+        thud.type = 'triangle';
+        thud.frequency.setValueAtTime(260, landStart);
+        thud.frequency.exponentialRampToValueAtTime(105, landStart + 0.095);
 
         thudGain.gain.setValueAtTime(0.0001, landStart);
-        thudGain.gain.linearRampToValueAtTime(0.13 * vol, landStart + 0.008);
-        thudGain.gain.exponentialRampToValueAtTime(0.0001, landStart + 0.09);
+        thudGain.gain.linearRampToValueAtTime(0.42 * vol, landStart + 0.008);
+        thudGain.gain.exponentialRampToValueAtTime(0.0001, landStart + 0.105);
 
         thud.connect(thudGain);
         thudGain.connect(ctx.destination);
         thud.start(landStart);
-        thud.stop(landStart + 0.095);
+        thud.stop(landStart + 0.11);
       }
-    } catch {
-      // Bỏ qua an toàn
-    }
+    });
   }
 
   /**
    * Tiếng "ting" đồng xu vui tai khi nhân vật đi ngang qua ô Bắt Đầu (GO).
    */
   playGoCoinTing(): void {
-    try {
-      const vol = this.getEffectiveSfxVolume();
-      if (vol <= 0) return;
-      const ctx = this.getAudioContext();
-      if (!ctx) return;
-
+    this.withRunningAudioContext((ctx, vol) => {
       const now = ctx.currentTime;
       const notes = [
-        { freq: 987.77, offset: 0, dur: 0.14 }, // B5
-        { freq: 1318.51, offset: 0.075, dur: 0.24 }, // E6
+        { freq: 987.77, offset: 0, dur: 0.16 }, // B5
+        { freq: 1318.51, offset: 0.08, dur: 0.28 }, // E6
       ];
 
       notes.forEach(({ freq, offset, dur }) => {
@@ -395,21 +476,19 @@ class SoundManager {
         const osc = ctx.createOscillator();
         const gain = ctx.createGain();
 
-        osc.type = 'sine';
+        osc.type = 'triangle';
         osc.frequency.setValueAtTime(freq, start);
 
         gain.gain.setValueAtTime(0.0001, start);
-        gain.gain.linearRampToValueAtTime(0.14 * vol, start + 0.01);
+        gain.gain.linearRampToValueAtTime(0.42 * vol, start + 0.01);
         gain.gain.exponentialRampToValueAtTime(0.0001, start + dur);
 
         osc.connect(gain);
         gain.connect(ctx.destination);
         osc.start(start);
-        osc.stop(start + dur + 0.01);
+        osc.stop(start + dur + 0.015);
       });
-    } catch {
-      // Bỏ qua an toàn
-    }
+    });
   }
 
   /**

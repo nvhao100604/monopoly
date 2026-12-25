@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { Sparkles } from 'lucide-react';
+import { soundManager } from '@/game/utils/soundManager';
 
 interface Dice3DModalProps {
   isOpen: boolean;
@@ -80,6 +81,7 @@ export const Dice3DModal: React.FC<Dice3DModalProps> = ({
 
     setRolled(false);
     setSettled(false);
+    soundManager.playDiceRoll();
 
     // Trigger single smooth 3D roll transition on next animation frame
     let raf2 = 0;

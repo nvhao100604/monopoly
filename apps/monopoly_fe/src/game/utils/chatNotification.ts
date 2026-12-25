@@ -5,31 +5,23 @@ import { soundManager } from '@/game/utils/soundManager';
  * Đi qua SoundManager để tôn trọng masterMuted, sfxEnabled và sfxVolume.
  */
 export function playMentionTing(): void {
-  try {
-    const vol = soundManager.getEffectiveSfxVolume();
-    if (vol <= 0) return;
-
-    const ctx = soundManager.getAudioContext();
-    if (!ctx) return;
-
+  soundManager.withRunningAudioContext((ctx, vol) => {
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
 
-    osc.type = 'sine';
+    osc.type = 'triangle';
     osc.frequency.setValueAtTime(880, now);
-    osc.frequency.exponentialRampToValueAtTime(1174.66, now + 0.06);
+    osc.frequency.exponentialRampToValueAtTime(1174.66, now + 0.065);
 
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(0.14 * vol, now + 0.015);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.185);
+    gain.gain.linearRampToValueAtTime(0.38 * vol, now + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.21);
 
     osc.connect(gain);
     gain.connect(ctx.destination);
 
     osc.start(now);
-    osc.stop(now + 0.19);
-  } catch {
-    // Bỏ qua an toàn nếu trình duyệt chặn autoplay hoặc không hỗ trợ Web Audio API
-  }
+    osc.stop(now + 0.22);
+  });
 }

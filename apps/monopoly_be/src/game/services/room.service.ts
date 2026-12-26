@@ -13,6 +13,21 @@ export interface RankingEntry {
   rank?: number;
 }
 
+export type CharacterType = 'male' | 'female' | 'y';
+
+export const VALID_CHARACTER_TYPES: readonly CharacterType[] = [
+  'male',
+  'female',
+  'y',
+];
+
+export function normalizeCharacterType(value?: string | null): CharacterType {
+  if (value === 'female' || value === 'y' || value === 'male') {
+    return value;
+  }
+  return 'male';
+}
+
 export const OFFLINE_TURN_SKIP_MS = 60_000;
 export const OFFLINE_AUTO_KICK_MS = 10 * 60 * 1000;
 
@@ -47,7 +62,9 @@ export class RoomService {
     roomId?: string,
     userId?: string,
     role: string = 'PLAYER',
+    characterType?: string,
   ) {
+    const normalizedChar = normalizeCharacterType(characterType);
     return this.prisma.$transaction(async (tx: PrismaTx) => {
       if (!userId) {
         throw new NotFoundException('Bạn cần đăng nhập để vào phòng');
@@ -70,6 +87,11 @@ export class RoomService {
         session = await tx.gameSession.findFirst({
           where: {
             status: 'WAITING',
+            NOT: {
+              boardState: {
+                is: { state: 'GAME_OVER' },
+              },
+            },
             OR: [
               { players: { some: { userId: user.id } } },
               {
@@ -127,6 +149,7 @@ export class RoomService {
             balance: 1500,
             turnOrder: role === 'PLAYER' ? existingPlayersCount + 1 : 999,
             role: role,
+            characterType: normalizedChar,
           },
         });
 
@@ -159,6 +182,17 @@ export class RoomService {
             });
           }
         }
+      } else if (characterType) {
+        const hasAnyRoll =
+          (await tx.player.count({
+            where: { gameSessionId: session.id, rollCount: { gt: 0 } },
+          })) > 0;
+        if (!hasAnyRoll && player.characterType !== normalizedChar) {
+          player = await tx.player.update({
+            where: { id: player.id },
+            data: { characterType: normalizedChar },
+          });
+        }
       }
 
       return {
@@ -167,8 +201,44 @@ export class RoomService {
         username: user.username,
         userId: user.id,
         role: player.role,
+        characterType: normalizeCharacterType(player.characterType),
       };
     });
+  }
+
+  /**
+   * Đổi kiểu nhân vật (`male` | `female` | `y`) trong phòng chờ khi trận đấu chưa bắt đầu (chưa có lượt đổ nào).
+   */
+  async updateCharacterType(
+    gameSessionId: string,
+    playerId: string,
+    characterType: string,
+  ): Promise<{ playerId: string; characterType: CharacterType }> {
+    const normalized = normalizeCharacterType(characterType);
+    const player = await this.prisma.player.findUnique({
+      where: { id: playerId },
+    });
+    if (!player || player.gameSessionId !== gameSessionId) {
+      throw new NotFoundException('Người chơi không hợp lệ trong phòng này');
+    }
+
+    const hasAnyRoll =
+      (await this.prisma.player.count({
+        where: { gameSessionId, rollCount: { gt: 0 } },
+      })) > 0;
+    if (hasAnyRoll) {
+      throw new Error('Không thể đổi nhân vật sau khi trận đấu đã bắt đầu');
+    }
+
+    const updated = await this.prisma.player.update({
+      where: { id: playerId },
+      data: { characterType: normalized },
+    });
+
+    return {
+      playerId: updated.id,
+      characterType: normalizeCharacterType(updated.characterType),
+    };
   }
 
   /**
@@ -411,6 +481,10 @@ export class RoomService {
         await tx.boardState.update({
           where: { gameSessionId },
           data: { state: 'GAME_OVER' },
+        });
+        await tx.gameSession.update({
+          where: { id: gameSessionId },
+          data: { status: 'FINISHED' },
         });
 
         const ranking = await this.calculateLeaderboard(tx, gameSessionId);
@@ -657,6 +731,10 @@ export class RoomService {
         await tx.boardState.update({
           where: { gameSessionId },
           data: { state: 'GAME_OVER' },
+        });
+        await tx.gameSession.update({
+          where: { id: gameSessionId },
+          data: { status: 'FINISHED' },
         });
 
         const ranking = await this.calculateLeaderboard(tx, gameSessionId);

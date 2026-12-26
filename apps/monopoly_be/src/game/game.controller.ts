@@ -65,7 +65,8 @@ export class GameController {
   @Post('join')
   async joinRoom(
     @Request() req: AuthenticatedRequest,
-    @Body() body: { roomId?: string; role?: string },
+    @Body()
+    body: { roomId?: string; role?: string; characterType?: string },
   ) {
     const userId = req.user.userId;
     const username = req.user.username;
@@ -74,6 +75,7 @@ export class GameController {
       body.roomId,
       userId,
       body.role,
+      body.characterType,
     );
 
     const leftRooms = await this.roomService.leaveOtherActiveRooms(

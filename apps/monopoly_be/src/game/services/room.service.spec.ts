@@ -6,7 +6,11 @@ describe('RoomService', () => {
   let service: RoomService;
   let prisma: {
     $transaction: jest.Mock;
-    user: { findUnique: jest.Mock };
+    user: {
+      findUnique: jest.Mock;
+      update: jest.Mock;
+      updateMany: jest.Mock;
+    };
     player: {
       findUnique: jest.Mock;
       findFirst: jest.Mock;
@@ -22,9 +26,11 @@ describe('RoomService', () => {
       findFirst: jest.Mock;
       findMany: jest.Mock;
       create: jest.Mock;
+      update: jest.Mock;
     };
     property: { deleteMany: jest.Mock };
     transaction: { deleteMany: jest.Mock };
+    matchHistory: { findUnique: jest.Mock; create: jest.Mock };
     boardState: {
       findUnique: jest.Mock;
       create: jest.Mock;
@@ -36,7 +42,11 @@ describe('RoomService', () => {
   beforeEach(async () => {
     prisma = {
       $transaction: jest.fn((fn: (tx: typeof prisma) => unknown) => fn(prisma)),
-      user: { findUnique: jest.fn() },
+      user: {
+        findUnique: jest.fn(),
+        update: jest.fn(),
+        updateMany: jest.fn(),
+      },
       player: {
         findUnique: jest.fn(),
         findFirst: jest.fn(),
@@ -52,9 +62,11 @@ describe('RoomService', () => {
         findFirst: jest.fn(),
         findMany: jest.fn(),
         create: jest.fn(),
+        update: jest.fn(),
       },
       property: { deleteMany: jest.fn() },
       transaction: { deleteMany: jest.fn() },
+      matchHistory: { findUnique: jest.fn(), create: jest.fn() },
       boardState: {
         findUnique: jest.fn(),
         create: jest.fn(),
@@ -161,8 +173,8 @@ describe('RoomService', () => {
     });
   });
 
-  describe('joinRoom — tránh ghép phòng ma toàn người OFFLINE', () => {
-    it('chỉ tìm phòng WAITING đang có người chơi ONLINE (hoặc chính user đó)', async () => {
+  describe('joinRoom — tránh ghép phòng ma toàn người OFFLINE hoặc phòng đã endgame', () => {
+    it('chỉ tìm phòng WAITING chưa GAME_OVER và đang có người chơi ONLINE (hoặc chính user đó)', async () => {
       prisma.user.findUnique.mockResolvedValue({
         id: 'user-2',
         username: 'bob',
@@ -187,6 +199,11 @@ describe('RoomService', () => {
       expect(prisma.gameSession.findFirst).toHaveBeenCalledWith({
         where: {
           status: 'WAITING',
+          NOT: {
+            boardState: {
+              is: { state: 'GAME_OVER' },
+            },
+          },
           OR: [
             { players: { some: { userId: 'user-2' } } },
             {
@@ -200,6 +217,9 @@ describe('RoomService', () => {
             },
           ],
         },
+      });
+      expect(prisma.gameSession.create).toHaveBeenCalledWith({
+        data: { status: 'WAITING' },
       });
       expect(res.sessionId).toBe('new-session');
     });
@@ -376,6 +396,43 @@ describe('RoomService', () => {
         gameOver: false,
         bankruptPlayerId: 'player-3',
         nextTurnId: 'player-1',
+      });
+    });
+
+    it('khi chỉ còn <= 1 người chơi, đánh dấu GAME_OVER và gameSession status FINISHED', async () => {
+      prisma.player.update.mockResolvedValue({
+        id: 'player-2',
+        turnOrder: 2,
+        isBankrupt: true,
+      });
+      prisma.property.deleteMany.mockResolvedValue({ count: 0 });
+      prisma.player.count.mockResolvedValue(1);
+      prisma.boardState.update.mockResolvedValue({});
+      prisma.gameSession.update.mockResolvedValue({});
+      prisma.player.findMany.mockResolvedValue([
+        {
+          id: 'player-1',
+          userId: 'user-1',
+          balance: 1500,
+          isBankrupt: false,
+          user: { username: 'alice' },
+          properties: [],
+        },
+      ]);
+      prisma.matchHistory.findUnique.mockResolvedValue(null);
+      prisma.matchHistory.create.mockResolvedValue({});
+      prisma.user.update.mockResolvedValue({});
+
+      const result = await service.declareBankruptcy('session-1', 'player-2');
+
+      expect(result.gameOver).toBe(true);
+      expect(prisma.boardState.update).toHaveBeenCalledWith({
+        where: { gameSessionId: 'session-1' },
+        data: { state: 'GAME_OVER' },
+      });
+      expect(prisma.gameSession.update).toHaveBeenCalledWith({
+        where: { id: 'session-1' },
+        data: { status: 'FINISHED' },
       });
     });
   });

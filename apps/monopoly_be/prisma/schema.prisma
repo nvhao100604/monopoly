@@ -44,6 +44,7 @@ model Player {
   balance          Int      @default(1500)
   isBankrupt       Boolean  @default(false)
   role             String   @default("PLAYER") // "PLAYER" or "SPECTATOR"
+  characterType    String   @default("male")   // "male", "female", "y"
   jailTurns        Int      @default(0)
   doublesCount     Int      @default(0)
   rollCount        Int      @default(0)

@@ -1188,4 +1188,53 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
     return { ok: true, id: result.event.id };
   }
+
+  @SubscribeMessage('UPDATE_CHARACTER')
+  async handleUpdateCharacter(
+    @ConnectedSocket() client: Socket,
+    @MessageBody()
+    payload: {
+      gameSessionId?: string;
+      sessionId?: string;
+      playerId?: string;
+      characterType: string;
+    },
+  ) {
+    try {
+      const bound = this.socketPlayers.get(client.id);
+      const sessionId =
+        bound?.gameSessionId ??
+        payload?.gameSessionId ??
+        payload?.sessionId ??
+        '';
+      const playerId = bound?.playerId ?? payload?.playerId ?? '';
+
+      if (!sessionId || !playerId) {
+        return {
+          status: 'error',
+          message: 'Thiếu thông tin phòng hoặc người chơi.',
+        };
+      }
+
+      const result = await this.roomService.updateCharacterType(
+        sessionId,
+        playerId,
+        payload?.characterType,
+      );
+
+      this.server.to(sessionId).emit('PLAYER_CHARACTER_UPDATED', {
+        playerId: result.playerId,
+        characterType: result.characterType,
+      });
+
+      return {
+        status: 'success',
+        event: 'UPDATE_CHARACTER',
+        playerId: result.playerId,
+        characterType: result.characterType,
+      };
+    } catch (error: unknown) {
+      return { status: 'error', message: getErrorMessage(error) };
+    }
+  }
 }

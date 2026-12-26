@@ -5,6 +5,7 @@ import * as Phaser from 'phaser';
 import { gameConfig } from '@/game/config';
 import {
   socketService,
+  type CharacterType,
   type ChatMessagePayload,
   type ChatTypingPayload,
   type ItemThrownPayload,
@@ -44,7 +45,6 @@ import {
   Briefcase,
   Lock,
   Home,
-  Hotel,
   RotateCcw,
   Trash2,
   Siren,
@@ -78,6 +78,9 @@ import {
   Maximize2,
   Wallet,
   Settings,
+  MapPin,
+  TrainFront,
+  Droplets,
 } from 'lucide-react';
 
 export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { sessionId: string; playerId: string, role?: string }) {
@@ -200,6 +203,7 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
   const [zoomLevel, setZoomLevel] = useState<number>(1);
   const [showDevTools, setShowDevTools] = useState<boolean>(false);
   const [isInventoryOpen, setIsInventoryOpen] = useState<boolean>(true);
+  const [assetFilterTab, setAssetFilterTab] = useState<'all' | 'property' | 'other' | 'mortgaged'>('all');
   const [offlineNowTick, setOfflineNowTick] = useState<number>(() => Date.now());
   const sceneRef = useRef<HTMLDivElement | null>(null);
 
@@ -1149,6 +1153,20 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
       });
     };
 
+    const handlePlayerCharacterUpdated = (data: {
+      playerId: string;
+      characterType: CharacterType;
+    }) => {
+      if (!data?.playerId || !data?.characterType) return;
+      setPlayers((prev) =>
+        prev.map((p) =>
+          p.id === data.playerId
+            ? { ...p, characterType: data.characterType }
+            : p,
+        ),
+      );
+    };
+
     const handleTurnEnded = (data: any) => {
       // Nếu Dice3DModal vẫn đang mở khi TURN_ENDED đến sớm, hủy modal cũ và chốt vị trí luôn
       if (dice3DDataRef.current?.isOpen) {
@@ -1526,6 +1544,7 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
     socketService.on('GAME_RESET', handleGameReset);
     socketService.on('ROOM_DELETED', handleRoomDeleted);
     socketService.on('PLAYER_JOINED', handlePlayerJoined);
+    socketService.on('PLAYER_CHARACTER_UPDATED', handlePlayerCharacterUpdated);
     socketService.on('TURN_ENDED', handleTurnEnded);
     socketService.on('AUCTION_STARTED', handleAuctionStarted);
     socketService.on('AUCTION_UPDATED', handleAuctionUpdated);
@@ -1557,6 +1576,7 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
       socketService.off('GAME_RESET', handleGameReset);
       socketService.off('ROOM_DELETED', handleRoomDeleted);
       socketService.off('PLAYER_JOINED', handlePlayerJoined);
+      socketService.off('PLAYER_CHARACTER_UPDATED', handlePlayerCharacterUpdated);
       socketService.off('TURN_ENDED', handleTurnEnded);
       socketService.off('AUCTION_STARTED', handleAuctionStarted);
       socketService.off('AUCTION_UPDATED', handleAuctionUpdated);
@@ -2167,6 +2187,31 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
         currentPlayerId={currentPlayerId}
         players={players}
         currentTurnId={currentTurnId}
+        canChangeCharacter={
+          !isSpectator &&
+          players.every((p) => (p.rollCount ?? 0) === 0)
+        }
+        onChangeCharacter={(nextType) => {
+          setPlayers((prev) =>
+            prev.map((p) =>
+              p.id === currentPlayerId
+                ? { ...p, characterType: nextType }
+                : p,
+            ),
+          );
+          try {
+            localStorage.setItem('monopoly_character_type', nextType);
+          } catch {
+            // ignore
+          }
+          void socketService
+            .updateCharacter(testSessionId, currentPlayerId, nextType)
+            .then((res) => {
+              if (!res.ok && res.error) {
+                pushEventLog(res.error, 'warning');
+              }
+            });
+        }}
       />
 
       {/* 3D Diorama Orbit Scene */}
@@ -2483,15 +2528,15 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
           >
             <button
               onClick={() => setIsInventoryOpen((prev) => !prev)}
-              className={`w-full text-slate-900 font-display font-black text-base flex justify-between items-center tracking-wider cursor-pointer ${
-                isInventoryOpen ? 'border-b-2 border-[#d6cbb5] pb-2.5 mb-2.5' : ''
+              className={`w-full text-slate-900 font-display font-bold text-base flex justify-between items-center tracking-wide cursor-pointer ${
+                isInventoryOpen ? 'border-b border-[#e8e3d9] pb-2.5 mb-2.5' : ''
               }`}
             >
               <span className="flex items-center gap-1.5">
                 <Briefcase className="w-4 h-4 text-emerald-700" /> TÀI SẢN CỦA BẠN
               </span>
               <span className="flex items-center gap-1.5">
-                <span className="bg-emerald-100 text-emerald-800 border border-emerald-700/40 font-display text-xs px-2.5 py-0.5 rounded-full font-bold">
+                <span className="bg-emerald-100 text-emerald-800 font-display text-xs px-2.5 py-0.5 rounded-full font-bold">
                   {currentPlayerProperties.length}
                 </span>
                 {isInventoryOpen ? (
@@ -2502,120 +2547,196 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
               </span>
             </button>
 
-            {isInventoryOpen && (
-              <div className="overflow-y-auto flex-1 flex flex-col gap-2.5 pr-1 custom-scrollbar">
-                {currentPlayerProperties.length === 0 ? (
-                  <div className="bg-inset-well border-dashed border-[#c7ba9e] text-slate-500 text-xs text-center py-5 italic rounded-xl font-medium">
-                    Chưa sở hữu tài sản nào
-                  </div>
-                ) : (
-                  currentPlayerProperties.map((prop: any) => {
-                    const cellDef = boardData.find((c) => c.position === prop.position);
-                    if (!cellDef) return null;
-                    const isMortgaged = prop.isMortgaged;
-                    const hasHouses = prop.houses > 0 || prop.hotels > 0;
-                    const mortgageValue = Math.floor((cellDef.price || 0) / 2);
-                    const unmortgageCost = Math.ceil((mortgageValue * 11) / 10);
-                    const isMyTurn = currentTurnId === currentPlayerId;
-                    const myRollCount = myPlayer?.rollCount ?? 0;
-                    const remainingCooldownRolls =
-                      isMortgaged && prop.mortgagedAtRoll !== null && prop.mortgagedAtRoll !== undefined
-                        ? Math.max(0, 2 - (myRollCount - prop.mortgagedAtRoll))
-                        : 0;
+            {isInventoryOpen && (() => {
+              const filteredProperties = currentPlayerProperties.filter((prop: any) => {
+                const cellDef = boardData.find((c) => c.position === prop.position);
+                if (!cellDef) return false;
+                if (assetFilterTab === 'property') return cellDef.type === 'PROPERTY';
+                if (assetFilterTab === 'other') {
+                  return cellDef.type === 'RAILROAD' || cellDef.type === 'UTILITY';
+                }
+                if (assetFilterTab === 'mortgaged') return Boolean(prop.isMortgaged);
+                return true;
+              });
 
-                    return (
-                      <div
-                        key={prop.position}
-                        onMouseEnter={() => setHoveredAssetPos(prop.position)}
-                        onMouseLeave={() =>
-                          setHoveredAssetPos((prev) => (prev === prop.position ? null : prev))
-                        }
-                        onClick={() => {
-                          setHoveredCell(null);
-                          setInspectedCell(cellDef);
-                        }}
-                        title="Nhấn để xem chi tiết ô đất"
-                        className={`bg-inset-well hover:bg-[#efe6d5] rounded-xl p-3 flex flex-col gap-2 border-l-4 cursor-pointer transition-colors ${
-                          hoveredAssetPos === prop.position ? 'ring-2 ring-amber-400/80' : ''
-                        } ${
-                          isMortgaged ? 'border-l-red-600 opacity-75' : 'border-l-emerald-600'
-                        }`}
-                      >
-                        <div className="flex justify-between items-start gap-2">
-                          <div className="min-w-0">
-                            <div className="text-slate-900 font-bold text-sm leading-tight truncate">
-                              {cellDef.name}
-                            </div>
-                            <div className="text-slate-600 text-xs mt-1 font-semibold flex items-center gap-1">
+              const filterTabs: Array<{
+                key: 'all' | 'property' | 'other' | 'mortgaged';
+                label: string;
+              }> = [
+                { key: 'all', label: 'Tất cả' },
+                { key: 'property', label: 'Đất' },
+                { key: 'other', label: 'Khác' },
+                { key: 'mortgaged', label: 'Thế chấp' },
+              ];
+
+              return (
+                <>
+                  {currentPlayerProperties.length > 0 && (
+                    <div className="bg-[#f4f1ea] p-1 rounded-xl grid grid-cols-4 gap-1 mb-2.5 shrink-0 border border-[#e5dfd3]">
+                      {filterTabs.map((tab) => {
+                        const isActive = assetFilterTab === tab.key;
+                        return (
+                          <button
+                            key={tab.key}
+                            type="button"
+                            onClick={() => setAssetFilterTab(tab.key)}
+                            className={`py-1 px-1 rounded-lg text-[11px] font-display whitespace-nowrap transition-colors cursor-pointer text-center ${
+                              isActive
+                                ? 'bg-white text-slate-900 font-bold shadow-[0_1px_2px_rgba(15,23,42,0.08)]'
+                                : 'text-slate-500 font-semibold hover:text-slate-800'
+                            }`}
+                          >
+                            {tab.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  <div className="overflow-y-auto flex-1 flex flex-col gap-2.5 p-0.5 pr-1.5 custom-scrollbar">
+                    {currentPlayerProperties.length === 0 ? (
+                      <div className="bg-inset-well border-dashed border-[#c7ba9e] text-slate-500 text-xs text-center py-5 italic rounded-xl font-medium">
+                        Chưa sở hữu tài sản nào
+                      </div>
+                    ) : filteredProperties.length === 0 ? (
+                      <div className="bg-inset-well text-slate-500 text-xs text-center py-5 rounded-xl font-medium">
+                        Chưa có tài sản nào ở mục này
+                      </div>
+                    ) : (
+                      filteredProperties.map((prop: any) => {
+                        const cellDef = boardData.find((c) => c.position === prop.position);
+                        if (!cellDef) return null;
+                        const isMortgaged = prop.isMortgaged;
+                        const hasHouses = prop.houses > 0 || prop.hotels > 0;
+                        const isRailroad = cellDef.type === 'RAILROAD';
+                        const isUtility = cellDef.type === 'UTILITY';
+                        const isWaterUtility =
+                          isUtility &&
+                          (cellDef.position === 28 ||
+                            String(cellDef.name || '').toLowerCase().includes('nước'));
+                        const mortgageValue = Math.floor((cellDef.price || 0) / 2);
+                        const unmortgageCost = Math.ceil((mortgageValue * 11) / 10);
+                        const isMyTurn = currentTurnId === currentPlayerId;
+                        const myRollCount = myPlayer?.rollCount ?? 0;
+                        const remainingCooldownRolls =
+                          isMortgaged && prop.mortgagedAtRoll !== null && prop.mortgagedAtRoll !== undefined
+                            ? Math.max(0, 2 - (myRollCount - prop.mortgagedAtRoll))
+                            : 0;
+
+                        return (
+                          <div
+                            key={prop.position}
+                            onMouseEnter={() => setHoveredAssetPos(prop.position)}
+                            onMouseLeave={() =>
+                              setHoveredAssetPos((prev) => (prev === prop.position ? null : prev))
+                            }
+                            onClick={() => {
+                              setHoveredCell(null);
+                              setInspectedCell(cellDef);
+                            }}
+                            title="Nhấn để xem chi tiết ô đất"
+                            className={`bg-inset-well hover:bg-[#ebe7dd] rounded-xl p-3 flex flex-col gap-2 cursor-pointer transition-colors ${
+                              hoveredAssetPos === prop.position ? '!border-amber-400 ring-1 ring-inset ring-amber-400' : ''
+                            } ${
+                              isMortgaged ? 'opacity-70' : ''
+                            }`}
+                          >
+                            <div className="flex justify-between items-start gap-2">
+                              <div className="min-w-0">
+                                <div className="text-slate-900 font-bold text-sm leading-tight truncate">
+                                  {cellDef.name}
+                                </div>
+                                <div className="text-slate-500 text-xs mt-1 font-medium flex items-center gap-1">
+                                  {isMortgaged ? (
+                                    <>
+                                      <Lock className="w-3.5 h-3.5 text-red-500 shrink-0" />
+                                      <span>
+                                        {remainingCooldownRolls > 0
+                                          ? `Đang thế chấp · chờ ${remainingCooldownRolls} lần đổ`
+                                          : 'Đang thế chấp'}
+                                      </span>
+                                    </>
+                                  ) : isRailroad ? (
+                                    <>
+                                      <TrainFront className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                                      <span>Bến xe</span>
+                                    </>
+                                  ) : isUtility ? (
+                                    <>
+                                      {isWaterUtility ? (
+                                        <Droplets className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                                      ) : (
+                                        <Zap className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                                      )}
+                                      <span>Tiện ích</span>
+                                    </>
+                                  ) : hasHouses ? (
+                                    <>
+                                      <Home className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                                      <span>{prop.houses} Nhà,</span>
+                                      <Building2 className="w-3.5 h-3.5 text-amber-700 shrink-0 ml-0.5" />
+                                      <span>{prop.hotels} KS</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                                      <span>Chưa xây nhà</span>
+                                    </>
+                                  )}
+                                </div>
+                              </div>
                               {isMortgaged ? (
-                                <>
-                                  <Lock className="w-3.5 h-3.5 text-red-600 inline" />{' '}
+                                <button
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    socketService.unmortgageProperty(testSessionId, currentPlayerId, prop.position);
+                                  }}
+                                  disabled={myBalance < unmortgageCost || !isMyTurn || remainingCooldownRolls > 0}
+                                  title={
+                                    remainingCooldownRolls > 0
+                                      ? `Cần đổ xúc xắc thêm ${remainingCooldownRolls} lần nữa mới có thể chuộc`
+                                      : `Chuộc lại với giá $${unmortgageCost}`
+                                  }
+                                  className="btn-3d-base btn-3d-emerald text-[11px] py-1.5 px-2.5 shrink-0"
+                                >
                                   {remainingCooldownRolls > 0
-                                    ? `Thế chấp · chờ ${remainingCooldownRolls} lần đổ`
-                                    : 'Đang thế chấp'}
-                                </>
-                              ) : hasHouses ? (
-                                <>
-                                  <Home className="w-3.5 h-3.5 text-emerald-700 inline" /> {prop.houses} Nhà,{' '}
-                                  <Hotel className="w-3.5 h-3.5 text-amber-700 inline ml-1" /> {prop.hotels} KS
-                                </>
+                                    ? `CHỜ ${remainingCooldownRolls} LẦN ĐỔ`
+                                    : `CHUỘC $${unmortgageCost}`}
+                                </button>
                               ) : (
-                                <>
-                                  <Sparkles className="w-3.5 h-3.5 text-slate-400 inline" /> Chưa xây nhà
-                                </>
+                                <button
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    if (
+                                      hasHouses &&
+                                      !window.confirm(
+                                        `${cellDef.name} đang có nhà/khách sạn. Thế chấp sẽ dỡ bỏ toàn bộ nhà/khách sạn trên ô này. Bạn có chắc chắn muốn thế chấp?`
+                                      )
+                                    ) {
+                                      return;
+                                    }
+                                    socketService.mortgageProperty(testSessionId, currentPlayerId, prop.position);
+                                  }}
+                                  disabled={!isMyTurn}
+                                  className="btn-3d-base btn-3d-ruby text-[11px] py-1.5 px-2.5 shrink-0"
+                                  title={
+                                    hasHouses
+                                      ? 'Thế chấp nhận nửa giá (dỡ toàn bộ nhà/khách sạn)'
+                                      : 'Thế chấp nhận nửa giá'
+                                  }
+                                >
+                                  THẾ CHẤP +${mortgageValue}
+                                </button>
                               )}
                             </div>
                           </div>
-                          {isMortgaged ? (
-                            <button
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                socketService.unmortgageProperty(testSessionId, currentPlayerId, prop.position);
-                              }}
-                              disabled={myBalance < unmortgageCost || !isMyTurn || remainingCooldownRolls > 0}
-                              title={
-                                remainingCooldownRolls > 0
-                                  ? `Cần đổ xúc xắc thêm ${remainingCooldownRolls} lần nữa mới có thể chuộc`
-                                  : `Chuộc lại với giá $${unmortgageCost}`
-                              }
-                              className="btn-3d-base btn-3d-emerald text-[11px] py-1.5 px-2.5 shrink-0"
-                            >
-                              {remainingCooldownRolls > 0
-                                ? `CHỜ ${remainingCooldownRolls} LẦN ĐỔ`
-                                : `CHUỘC $${unmortgageCost}`}
-                            </button>
-                          ) : (
-                            <button
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                if (
-                                  hasHouses &&
-                                  !window.confirm(
-                                    `${cellDef.name} đang có nhà/khách sạn. Thế chấp sẽ dỡ bỏ toàn bộ nhà/khách sạn trên ô này. Bạn có chắc chắn muốn thế chấp?`
-                                  )
-                                ) {
-                                  return;
-                                }
-                                socketService.mortgageProperty(testSessionId, currentPlayerId, prop.position);
-                              }}
-                              disabled={!isMyTurn}
-                              className="btn-3d-base btn-3d-ruby text-[11px] py-1.5 px-2.5 shrink-0"
-                              title={
-                                hasHouses
-                                  ? 'Thế chấp nhận nửa giá (dỡ toàn bộ nhà/khách sạn)'
-                                  : 'Thế chấp nhận nửa giá'
-                              }
-                            >
-                              THẾ CHẤP +${mortgageValue}
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })
-                )}
-              </div>
-            )}
+                        );
+                      })
+                    )}
+                  </div>
+                </>
+              );
+            })()}
           </div>
         )}
 
@@ -2645,24 +2766,21 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
           )}
           <div className="bg-panel-tactile rounded-2xl px-4 py-3.5 flex items-center justify-between text-slate-900">
             <div className="min-w-0">
-              <div className="text-slate-500 font-bold text-[11px] uppercase tracking-widest flex items-center gap-1.5">
-                <span
-                  className={`w-2 h-2 rounded-full ${
-                    currentTurnId === currentPlayerId
-                      ? 'bg-emerald-500 animate-pulse'
-                      : 'bg-amber-400'
-                  }`}
-                />
-                <span className="truncate">
-                  {currentTurnName
-                    ? currentTurnId === currentPlayerId
-                      ? 'Lượt của bạn'
-                      : `Lượt: ${currentTurnName}`
-                    : 'Đang chờ...'}
-                </span>
+              <div
+                className={`font-bold text-[11px] uppercase tracking-wider truncate ${
+                  currentTurnId === currentPlayerId
+                    ? 'text-emerald-700'
+                    : 'text-slate-500'
+                }`}
+              >
+                {currentTurnName
+                  ? currentTurnId === currentPlayerId
+                    ? 'Lượt của bạn'
+                    : `Lượt: ${currentTurnName}`
+                  : 'Đang chờ...'}
               </div>
               {waitingForAction && (
-                <div className="text-amber-600 text-[11px] font-black mt-1 uppercase tracking-wider animate-pulse flex items-center gap-1">
+                <div className="text-amber-700 text-[11px] font-bold mt-1 uppercase tracking-wider flex items-center gap-1">
                   <Clock className="w-3 h-3" /> Chờ hành động
                 </div>
               )}
@@ -2845,48 +2963,45 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
             nonBlocking={!isMyActionTurn}
           >
             <div className="bg-modal-tactile rounded-2xl w-full overflow-hidden text-center relative">
-              <div
-                className={`px-5 py-3 border-b-2 border-slate-900 font-display font-extrabold text-lg uppercase tracking-wider flex items-center justify-center gap-2 ${
-                  cardType === 'CHANCE' ? 'bg-amber-400 text-slate-950' : 'bg-sky-500 text-white'
-                }`}
-              >
-                {cardType === 'CHANCE' ? (
-                  <>
-                    <Sparkles className="w-5 h-5 text-slate-950" /> THẺ CƠ HỘI
-                  </>
-                ) : (
-                  <>
-                    <Gift className="w-5 h-5 text-white" /> THẺ KHÍ VẬN
-                  </>
-                )}
+              <div className="px-5 pt-5 pb-3 border-b border-[#e8e3d9] flex items-center justify-between gap-2">
+                <div
+                  className={`font-display font-bold text-lg flex items-center gap-2 ${
+                    cardType === 'CHANCE' ? 'text-amber-700' : 'text-sky-700'
+                  }`}
+                >
+                  {cardType === 'CHANCE' ? (
+                    <>
+                      <Sparkles className="w-5 h-5" /> Thẻ Cơ Hội
+                    </>
+                  ) : (
+                    <>
+                      <Gift className="w-5 h-5" /> Thẻ Khí Vận
+                    </>
+                  )}
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setIsModalMinimized(true)}
+                    title="Thu gọn để xem bàn cờ"
+                    className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-500 hover:text-slate-900 hover:bg-[#efeae0] transition-colors cursor-pointer"
+                  >
+                    <Minimize2 className="w-4 h-4" />
+                  </button>
+                  {currentTurnId === currentPlayerId && !isSpectator && (
+                    <button
+                      type="button"
+                      onClick={handleAcknowledgeCard}
+                      title="Xác nhận thẻ và tiếp tục"
+                      className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-500 hover:text-slate-900 hover:bg-[#efeae0] transition-colors cursor-pointer"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
               </div>
 
               <div className="p-5 space-y-3.5">
-                <div className="flex items-center justify-between gap-2 -mt-1">
-                  <span className="text-slate-500 font-bold text-xs uppercase tracking-widest">
-                    {cardType === 'CHANCE' ? 'Sự kiện Cơ Hội' : 'Sự kiện Khí Vận'}
-                  </span>
-                  <div className="flex items-center gap-1 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => setIsModalMinimized(true)}
-                      title="Thu gọn để xem bàn cờ"
-                      className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-600 hover:text-slate-900 hover:bg-[#efe7d6] transition-colors cursor-pointer"
-                    >
-                      <Minimize2 className="w-4 h-4" />
-                    </button>
-                    {currentTurnId === currentPlayerId && !isSpectator && (
-                      <button
-                        type="button"
-                        onClick={handleAcknowledgeCard}
-                        title="Xác nhận thẻ và tiếp tục"
-                        className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-600 hover:text-slate-900 hover:bg-[#efe7d6] transition-colors cursor-pointer"
-                      >
-                        <X className="w-4 h-4" />
-                      </button>
-                    )}
-                  </div>
-                </div>
                 {showMemeImg && (
                   <img
                     src={reaction.imageSrc}
@@ -2926,7 +3041,7 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
                     <Check className="w-4 h-4" /> {reaction.buttonLabel}
                   </button>
                 ) : (
-                  <div className="text-slate-500 italic text-xs font-extrabold animate-pulse pt-1">
+                  <div className="text-slate-500 italic text-xs font-semibold pt-1">
                     Đang chờ {currentTurnName} xác nhận...
                   </div>
                 )}
@@ -2956,40 +3071,37 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
             }`}
           >
             <div className="bg-modal-tactile rounded-2xl max-w-sm w-full overflow-hidden text-center relative">
-              <div className="bg-red-600 px-5 py-3.5 border-b-2 border-slate-900 text-white font-display font-extrabold text-xl uppercase tracking-wide flex items-center justify-center gap-2">
-                <Coins className="w-6 h-6 text-amber-300 shrink-0" />
-                <span className="truncate">{taxPopup.title}</span>
+              <div className="px-6 pt-5 pb-3 border-b border-[#e8e3d9] flex items-center justify-between gap-2">
+                <div className="text-slate-900 font-display font-bold text-lg flex items-center gap-2 min-w-0">
+                  <Coins className="w-5 h-5 text-red-600 shrink-0" />
+                  <span className="truncate">{taxPopup.title}</span>
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setIsModalMinimized(true)}
+                    title="Thu gọn để xem bàn cờ"
+                    className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-500 hover:text-slate-900 hover:bg-[#efeae0] transition-colors cursor-pointer"
+                  >
+                    <Minimize2 className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleConfirmTax}
+                    title="Xác nhận nộp thuế và đóng lượt"
+                    className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-500 hover:text-slate-900 hover:bg-[#efeae0] transition-colors cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
               </div>
               <div className="p-6">
-                <div className="flex items-center justify-between gap-2 -mt-2 mb-2">
-                  <span className="text-slate-500 font-bold text-xs uppercase tracking-widest">
-                    Nghĩa vụ thuế
-                  </span>
-                  <div className="flex items-center gap-1 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => setIsModalMinimized(true)}
-                      title="Thu gọn để xem bàn cờ"
-                      className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-600 hover:text-slate-900 hover:bg-[#efe7d6] transition-colors cursor-pointer"
-                    >
-                      <Minimize2 className="w-4 h-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleConfirmTax}
-                      title="Xác nhận nộp thuế và đóng lượt"
-                      className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-600 hover:text-slate-900 hover:bg-[#efe7d6] transition-colors cursor-pointer"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
                 <img
                   src="/images/cry.jpg"
                   alt="Nộp thuế"
-                  className="w-32 h-32 object-contain mx-auto -mt-1 mb-3 rounded-xl select-none pointer-events-none drop-shadow-[0_4px_0_rgba(15,23,42,0.16)]"
+                  className="w-32 h-32 object-contain mx-auto mb-3 rounded-xl select-none pointer-events-none"
                 />
-                <div className="bg-red-100 border-2 border-red-400 rounded-2xl p-4 text-center shadow-inner mb-5">
+                <div className="bg-red-50 border border-red-200 rounded-xl p-4 text-center mb-5">
                   <div className="text-red-700 text-xs font-bold uppercase tracking-wider mb-1">Số tiền thuế phải nộp</div>
                   <div className="text-red-600 font-display font-black text-3xl">-${taxPopup.amount}</div>
                 </div>
@@ -3013,27 +3125,24 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
           }`}
         >
           <div className="bg-modal-tactile rounded-2xl max-w-sm w-full overflow-hidden text-center relative">
-            <div className="bg-red-600 px-5 py-3.5 border-b-2 border-slate-900 text-white font-display font-extrabold text-xl uppercase tracking-wide flex items-center justify-center gap-2">
-              <ShieldAlert className="w-6 h-6 text-white" /> ĐANG Ở TÙ!
+            <div className="px-6 pt-5 pb-3 border-b border-[#e8e3d9] flex items-center justify-between gap-2">
+              <div className="text-red-700 font-display font-bold text-lg flex items-center gap-2">
+                <ShieldAlert className="w-5 h-5" /> Đang ở tù
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsModalMinimized(true)}
+                title="Thu gọn để xem bàn cờ"
+                className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-500 hover:text-slate-900 hover:bg-[#efeae0] transition-colors cursor-pointer shrink-0"
+              >
+                <Minimize2 className="w-4 h-4" />
+              </button>
             </div>
             <div className="px-6 pt-4 pb-2 flex flex-col items-center">
-              <div className="w-full flex items-center justify-between gap-2 mb-1">
-                <span className="text-slate-500 font-bold text-xs uppercase tracking-widest">
-                  Lượt trong tù
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setIsModalMinimized(true)}
-                  title="Thu gọn để xem bàn cờ"
-                  className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-600 hover:text-slate-900 hover:bg-[#efe7d6] transition-colors cursor-pointer shrink-0"
-                >
-                  <Minimize2 className="w-4 h-4" />
-                </button>
-              </div>
               <img
                 src="/images/jail.jpg"
                 alt="Đang ở tù"
-                className="w-32 h-32 object-contain -mt-1 mb-2 rounded-xl select-none pointer-events-none drop-shadow-[0_4px_0_rgba(15,23,42,0.16)]"
+                className="w-32 h-32 object-contain mb-2 rounded-xl select-none pointer-events-none"
               />
               <p className="text-slate-600 text-sm font-bold text-center">
                 Bạn muốn thoát tù bằng cách nào?
@@ -3068,17 +3177,11 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
         const isOpponentLand = ownerId !== null && ownerId !== currentTurnId;
         const isForSale = ownerId === null;
 
-        const colorMap: Record<string, string> = {
-          BROWN: 'bg-amber-800', LIGHT_BLUE: 'bg-cyan-400', PINK: 'bg-pink-400',
-          ORANGE: 'bg-orange-500', RED: 'bg-red-600', YELLOW: 'bg-yellow-400',
-          GREEN: 'bg-emerald-600', DARK_BLUE: 'bg-blue-700',
-        };
         const colorLabelMap: Record<string, string> = {
           BROWN: 'Nâu', LIGHT_BLUE: 'Xanh Nhạt', PINK: 'Hồng',
           ORANGE: 'Cam', RED: 'Đỏ', YELLOW: 'Vàng',
           GREEN: 'Xanh Lá', DARK_BLUE: 'Xanh Đậm',
         };
-        const colorBar = cell.color ? colorMap[cell.color] || 'bg-slate-500' : null;
         const colorLabel = cell.color ? colorLabelMap[cell.color] || cell.color : null;
 
         const mortgageValue = Math.floor((cell.price || 0) / 2);
@@ -3163,12 +3266,10 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
             >
               <div
                 className={`bg-modal-tactile rounded-2xl w-full max-w-sm overflow-hidden relative pointer-events-auto ${
-                  !isMyActionTurn ? 'shadow-[0_24px_48px_rgba(15,23,42,0.45)]' : ''
+                  !isMyActionTurn ? 'shadow-[0_24px_48px_rgba(15,23,42,0.22)]' : ''
                 }`}
               >
-                {colorBar && <div className={`h-4 w-full ${colorBar} border-b-2 border-slate-900`} />}
-
-                <div className="px-6 pt-4 pb-6 space-y-3">
+                <div className="px-6 pt-5 pb-6 space-y-3">
                   {/* Header mảnh: nhãn loại ô + thu gọn + đóng */}
                   <div className="flex items-center justify-between gap-2">
                     <div className="text-slate-500 font-bold text-xs uppercase tracking-widest flex items-center gap-1 min-w-0">
@@ -3305,11 +3406,8 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
             <div
               className={`bg-modal-tactile rounded-2xl w-full overflow-hidden relative transition-all duration-200 pointer-events-auto ${
                 isDetailsExpanded ? 'max-w-lg' : 'max-w-sm'
-              } ${!isMyActionTurn ? 'shadow-[0_24px_48px_rgba(15,23,42,0.45)]' : ''}`}
+              } ${!isMyActionTurn ? 'shadow-[0_24px_48px_rgba(15,23,42,0.22)]' : ''}`}
             >
-              {/* Color bar */}
-              {colorBar && <div className={`h-4 w-full ${colorBar} border-b-2 border-slate-900`} />}
-
               <div className="p-6 space-y-4">
                 {/* Header */}
                 <div>
@@ -3703,17 +3801,11 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
         const cell = inspectedCell;
         const { owner, property } = getCellOwnershipInfo(cell.position);
         const rentInfo = getCurrentRentInfo(cell, owner, property);
-        const colorMap: Record<string, string> = {
-          BROWN: 'bg-amber-800', LIGHT_BLUE: 'bg-sky-400', PINK: 'bg-pink-500',
-          ORANGE: 'bg-orange-500', RED: 'bg-red-600', YELLOW: 'bg-yellow-400',
-          GREEN: 'bg-emerald-600', DARK_BLUE: 'bg-blue-700',
-        };
         const colorLabelMap: Record<string, string> = {
           BROWN: 'Nâu', LIGHT_BLUE: 'Xanh Nhạt', PINK: 'Hồng',
           ORANGE: 'Cam', RED: 'Đỏ', YELLOW: 'Vàng',
           GREEN: 'Xanh Lá', DARK_BLUE: 'Xanh Đậm',
         };
-        const colorBar = cell.color ? colorMap[cell.color] || 'bg-slate-500' : null;
         const colorLabel = cell.color ? colorLabelMap[cell.color] || cell.color : null;
         const mortgageValue = Math.floor((cell.price || 0) / 2);
 
@@ -3726,8 +3818,6 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
               className="bg-modal-tactile rounded-2xl max-w-sm w-full overflow-hidden relative"
               onClick={(e) => e.stopPropagation()}
             >
-              {colorBar && <div className={`h-4 w-full ${colorBar} border-b-2 border-slate-900`} />}
-
               <div className="p-6 space-y-4">
                 <div>
                   <div className="flex items-center justify-between gap-2 mb-1">

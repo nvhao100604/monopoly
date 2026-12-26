@@ -76,25 +76,25 @@ export const TutorToggleButton: React.FC<{
       aria-pressed={isOpen}
       aria-label="Bật tắt hướng dẫn"
       title={isOpen ? 'Đang bật hướng dẫn (nhấn để tắt)' : 'Mở hướng dẫn chơi'}
-      className={`bg-panel-tactile ${heightClass} rounded-2xl flex items-center gap-1 text-xs font-display font-extrabold transition-colors cursor-pointer shrink-0 ${
+      className={`bg-panel-tactile ${heightClass} rounded-xl flex items-center gap-1 text-xs font-display font-bold transition-colors cursor-pointer shrink-0 ${
         isOpen
-          ? '!bg-amber-300 text-slate-950 ring-2 ring-amber-700'
-          : 'text-slate-800 hover:bg-[#f3ede0]'
+          ? '!bg-amber-100 !border-amber-400 text-amber-950'
+          : 'text-slate-800 hover:bg-[#efebe2]'
       }`}
     >
       <HelpCircle
         className={`w-4 h-4 shrink-0 ${
-          isOpen ? 'text-amber-950' : 'text-amber-700'
+          isOpen ? 'text-amber-800' : 'text-amber-700'
         }`}
       />
       {size === 'lobby' && (
         <span className="hidden sm:inline tracking-wide">Hướng dẫn</span>
       )}
       <span
-        className={`px-1.5 py-0.5 rounded-md text-[10px] font-black uppercase leading-none border ${
+        className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold uppercase leading-none ${
           isOpen
-            ? 'bg-slate-900 text-amber-300 border-slate-900'
-            : 'bg-[#efe7d6] text-slate-600 border-[#cfc3aa]'
+            ? 'bg-amber-400 text-amber-950'
+            : 'bg-[#f4f1ea] text-slate-600'
         }`}
       >
         {isOpen ? 'Bật' : 'Tắt'}
@@ -503,13 +503,13 @@ export const TutorialPanel: React.FC<TutorialPanelProps> = ({
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header cố định */}
-        <div className="bg-[#f3ede0] border-b-2 border-slate-900 px-4 sm:px-5 py-3 flex items-center justify-between gap-2 shrink-0">
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="w-8 h-8 rounded-xl bg-amber-300 border-2 border-slate-900 shadow-[0_2px_0_#0f172a] flex items-center justify-center text-slate-950 shrink-0">
+        <div className="px-4 sm:px-5 pt-4 pb-3 border-b border-[#e8e3d9] flex items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="w-8 h-8 rounded-xl bg-amber-100 flex items-center justify-center text-amber-900 shrink-0">
               <BookOpen className="w-4 h-4" />
             </span>
             <div className="min-w-0">
-              <h2 className="font-display font-extrabold text-base sm:text-lg uppercase tracking-wide text-slate-900 truncate leading-tight">
+              <h2 className="font-display font-bold text-base sm:text-lg text-slate-900 truncate leading-tight">
                 Cẩm nang chơi nhanh
               </h2>
               <p className="text-[11px] font-semibold text-slate-500 truncate">
@@ -538,10 +538,10 @@ export const TutorialPanel: React.FC<TutorialPanelProps> = ({
                 key={tab.key}
                 type="button"
                 onClick={() => setActiveCategory(tab.key)}
-                className={`px-2.5 py-1 rounded-xl text-xs font-display font-extrabold whitespace-nowrap border-[1.5px] transition-colors cursor-pointer ${
+                className={`px-2.5 py-1 rounded-xl text-xs font-display font-bold whitespace-nowrap transition-colors cursor-pointer ${
                   isSelected
-                    ? 'bg-amber-300 border-slate-900 text-slate-950 shadow-[0_1.5px_0_#0f172a]'
-                    : 'bg-[#fffdf7] border-[#d6cbb5] text-slate-600 hover:bg-[#efe7d6] hover:text-slate-900'
+                    ? 'bg-amber-200 text-amber-950'
+                    : 'bg-[#f4f1ea] text-slate-600 hover:bg-[#e8e3d9] hover:text-slate-900'
                 }`}
               >
                 {tab.label}
@@ -570,7 +570,7 @@ export const TutorialPanel: React.FC<TutorialPanelProps> = ({
                     {/* Cột trái: Mô phỏng trực quan nút / icon / vật phẩm thật (tĩnh, aria-hidden) */}
                     <div
                       aria-hidden="true"
-                      className="w-[104px] sm:w-[124px] min-h-[68px] shrink-0 rounded-xl bg-[#fffdf7] border border-[#d6cbb5] px-2 py-2 flex items-center justify-center select-none pointer-events-none"
+                      className="w-[104px] sm:w-[124px] min-h-[68px] shrink-0 rounded-xl bg-[#fffdf9] px-2 py-2 flex items-center justify-center select-none pointer-events-none"
                     >
                       {entry.visual}
                     </div>
@@ -587,7 +587,7 @@ export const TutorialPanel: React.FC<TutorialPanelProps> = ({
                         {entry.tags.map((tag) => (
                           <span
                             key={tag}
-                            className="inline-block px-2 py-0.5 rounded-md bg-[#efe7d6] border border-[#cfc3aa] text-[10px] font-extrabold text-slate-700 leading-tight"
+                            className="inline-block px-2 py-0.5 rounded-md bg-[#eae6dc] text-[10px] font-bold text-slate-700 leading-tight"
                           >
                             {tag}
                           </span>
@@ -602,7 +602,7 @@ export const TutorialPanel: React.FC<TutorialPanelProps> = ({
         </div>
 
         {/* Footer: Công tắc lưu localStorage bật/tắt tự mở hướng dẫn lần đầu */}
-        <div className="bg-[#f3ede0] border-t-2 border-slate-900 px-4 sm:px-5 py-2.5 flex items-center justify-between gap-3 shrink-0">
+        <div className="bg-[#f4f1ea] border-t border-[#e2ddd2] px-4 sm:px-5 py-2.5 flex items-center justify-between gap-3 shrink-0">
           <button
             type="button"
             onClick={() => onChangeAutoShow(!autoShowFirstTime)}
@@ -610,13 +610,13 @@ export const TutorialPanel: React.FC<TutorialPanelProps> = ({
             className="flex items-center gap-2 text-left cursor-pointer group"
           >
             <span
-              className={`w-9 h-5 rounded-full border-2 border-slate-900 p-0.5 flex items-center transition-colors shrink-0 ${
+              className={`w-9 h-5 rounded-full p-0.5 flex items-center transition-colors shrink-0 ${
                 autoShowFirstTime
-                  ? 'bg-emerald-500 justify-end'
-                  : 'bg-[#d8ceba] justify-start'
+                  ? 'bg-emerald-600 justify-end'
+                  : 'bg-[#d4cec0] justify-start'
               }`}
             >
-              <span className="w-3 h-3 rounded-full bg-white border border-slate-900 block" />
+              <span className="w-4 h-4 rounded-full bg-white shadow-sm block" />
             </span>
             <span className="text-xs font-bold text-slate-700 group-hover:text-slate-950">
               Tự mở hướng dẫn cho lần đầu vào game

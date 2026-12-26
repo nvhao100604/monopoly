@@ -1,14 +1,15 @@
 @import "tailwindcss";
 
 :root {
-  --background: #38BDF8;
+  --background: #7BC4E6;
+  --game-canvas-bg: #7BC4E6;
   --foreground: #0F172A;
   --color-primary: #10B981;
   --color-secondary: #059669;
   --color-accent: #F59E0B;
   --color-card: #FFFFFF;
-  --color-muted: #F0F9FF;
-  --color-border: rgba(15, 23, 42, 0.12);
+  --color-muted: #F4F1EA;
+  --color-border: #D8D3C8;
   --color-destructive: #EF4444;
 }
 
@@ -43,195 +44,140 @@
   background: rgba(245, 158, 11, 0.9);
 }
 
-/* ─── Tactile Boardgame Physical Button System ───────────────────────────── */
+/* ─── Modern Flat Button System (Subtle Press Feedback) ─────────────────── */
 .btn-3d-base {
   position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   font-family: var(--font-display), 'Baloo 2', 'Be Vietnam Pro', sans-serif;
-  font-weight: 800;
+  font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.04em;
-  border-radius: 0.875rem;
-  border-width: 2px;
+  letter-spacing: 0.03em;
+  border-radius: 0.75rem;
+  border-width: 1px;
   border-style: solid;
   cursor: pointer;
   user-select: none;
   transform: translateY(0);
   transition:
-    transform 0.1s cubic-bezier(0.2, 0.8, 0.2, 1),
-    box-shadow 0.1s cubic-bezier(0.2, 0.8, 0.2, 1),
-    background-color 0.15s ease;
+    transform 0.1s ease,
+    box-shadow 0.12s ease,
+    background-color 0.15s ease,
+    border-color 0.15s ease;
 }
 
 /* Emerald — Nút hành động chính (Lắc xúc xắc, Mua ngay, Đồng ý) */
 .btn-3d-emerald {
   background-color: #16a34a;
   color: #ffffff;
-  border-color: #14532d;
-  box-shadow:
-    inset 0 2px 0 rgba(255, 255, 255, 0.28),
-    inset 0 -2px 0 rgba(20, 83, 45, 0.25),
-    0 4px 0 #14532d,
-    0 6px 0 rgba(15, 23, 42, 0.14);
+  border-color: #15803d;
+  box-shadow: 0 2px 0 #15803d;
 }
 .btn-3d-emerald:hover:not(:disabled) {
-  background-color: #15b551;
-  transform: translateY(-1px);
-  box-shadow:
-    inset 0 2px 0 rgba(255, 255, 255, 0.34),
-    inset 0 -2px 0 rgba(20, 83, 45, 0.2),
-    0 5px 0 #14532d,
-    0 7px 0 rgba(15, 23, 42, 0.16);
+  background-color: #15803d;
 }
 .btn-3d-emerald:active:not(:disabled) {
-  background-color: #15803d;
-  transform: translateY(4px);
-  box-shadow:
-    inset 0 2px 3px rgba(20, 83, 45, 0.35),
-    0 0 0 #14532d;
+  background-color: #166534;
+  transform: translateY(1px);
+  box-shadow: 0 0 0 #15803d;
 }
 
 /* Gold — Nút nổi bật / Nâng cấp / Đề xuất */
 .btn-3d-gold {
-  background-color: #f59e0b;
-  color: #451a03;
-  border-color: #78350f;
-  box-shadow:
-    inset 0 2px 0 rgba(255, 251, 235, 0.55),
-    inset 0 -2px 0 rgba(146, 64, 14, 0.22),
-    0 4px 0 #92400e,
-    0 6px 0 rgba(15, 23, 42, 0.14);
+  background-color: #eab308;
+  color: #422006;
+  border-color: #ca8a04;
+  box-shadow: 0 2px 0 #ca8a04;
 }
 .btn-3d-gold:hover:not(:disabled) {
-  background-color: #fbbf24;
-  transform: translateY(-1px);
-  box-shadow:
-    inset 0 2px 0 rgba(255, 251, 235, 0.65),
-    inset 0 -2px 0 rgba(146, 64, 14, 0.18),
-    0 5px 0 #92400e,
-    0 7px 0 rgba(15, 23, 42, 0.16);
+  background-color: #facc15;
 }
 .btn-3d-gold:active:not(:disabled) {
-  background-color: #d97706;
-  transform: translateY(4px);
-  box-shadow:
-    inset 0 2px 3px rgba(120, 53, 15, 0.35),
-    0 0 0 #92400e;
+  background-color: #ca8a04;
+  transform: translateY(1px);
+  box-shadow: 0 0 0 #ca8a04;
 }
 
 /* Ruby — Nút cảnh báo / Thế chấp / Phá sản / Rút lui */
 .btn-3d-ruby {
   background-color: #dc2626;
   color: #ffffff;
-  border-color: #7f1d1d;
-  box-shadow:
-    inset 0 2px 0 rgba(255, 255, 255, 0.26),
-    inset 0 -2px 0 rgba(127, 29, 29, 0.28),
-    0 4px 0 #7f1d1d,
-    0 6px 0 rgba(15, 23, 42, 0.14);
+  border-color: #b91c1c;
+  box-shadow: 0 2px 0 #b91c1c;
 }
 .btn-3d-ruby:hover:not(:disabled) {
-  background-color: #ef4444;
-  transform: translateY(-1px);
-  box-shadow:
-    inset 0 2px 0 rgba(255, 255, 255, 0.32),
-    inset 0 -2px 0 rgba(127, 29, 29, 0.22),
-    0 5px 0 #7f1d1d,
-    0 7px 0 rgba(15, 23, 42, 0.16);
+  background-color: #b91c1c;
 }
 .btn-3d-ruby:active:not(:disabled) {
-  background-color: #b91c1c;
-  transform: translateY(4px);
-  box-shadow:
-    inset 0 2px 3px rgba(127, 29, 29, 0.38),
-    0 0 0 #7f1d1d;
+  background-color: #991b1b;
+  transform: translateY(1px);
+  box-shadow: 0 0 0 #b91c1c;
 }
 
 /* Ivory / Paper Slate — Nút phụ (Bỏ qua, Rời phòng, Xoay góc nhìn) */
 .btn-3d-slate {
-  background-color: #faf7f0;
+  background-color: #f7f4ee;
   color: #1e293b;
-  border-color: #334155;
-  box-shadow:
-    inset 0 2px 0 #ffffff,
-    inset 0 -2px 0 rgba(148, 163, 184, 0.25),
-    0 4px 0 #94a3b8,
-    0 6px 0 rgba(15, 23, 42, 0.1);
+  border-color: #d8d3c8;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
 }
 .btn-3d-slate:hover:not(:disabled) {
-  background-color: #ffffff;
+  background-color: #efebe2;
   color: #0f172a;
-  transform: translateY(-1px);
-  box-shadow:
-    inset 0 2px 0 #ffffff,
-    inset 0 -2px 0 rgba(148, 163, 184, 0.2),
-    0 5px 0 #94a3b8,
-    0 7px 0 rgba(15, 23, 42, 0.12);
+  border-color: #c8c1b3;
 }
 .btn-3d-slate:active:not(:disabled) {
-  background-color: #f1ede4;
-  transform: translateY(4px);
-  box-shadow:
-    inset 0 2px 3px rgba(51, 65, 85, 0.18),
-    0 0 0 #94a3b8;
+  background-color: #e6e0d4;
+  transform: translateY(1px);
+  box-shadow: none;
 }
 
-/* Disabled state — Phẳng xuống hẳn để phân biệt rõ với nút bấm được */
+/* Disabled state */
 .btn-3d-disabled,
 button:disabled.btn-3d-emerald,
 button:disabled.btn-3d-gold,
 button:disabled.btn-3d-ruby,
 button:disabled.btn-3d-slate {
-  background-color: #e2e8f0 !important;
+  background-color: #e9e6de !important;
   color: #94a3b8 !important;
-  border-color: #cbd5e1 !important;
-  box-shadow: 0 2px 0 #cbd5e1 !important;
-  transform: translateY(2px) !important;
+  border-color: #dcd7cc !important;
+  box-shadow: none !important;
+  transform: none !important;
   cursor: not-allowed !important;
-  opacity: 0.85;
+  opacity: 0.78;
 }
 
-/* ─── Tactile Boardgame Surface System (Panels, Modals, Wells, Toasts) ───── */
+/* ─── Flat Surface System (Panels, Modals, Wells, Toasts) ────────────────── */
 .bg-panel-tactile {
-  background-color: #fffdf7;
+  background-color: #fffdf9;
   color: #0f172a;
-  border: 2px solid #1e293b;
-  box-shadow:
-    inset 0 2px 0 #ffffff,
-    0 5px 0 rgba(15, 23, 42, 0.22);
+  border: 1px solid var(--color-border);
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.06);
 }
 
 .bg-panel-active {
-  background-color: #fffbeb;
+  background-color: #fffaf0;
   color: #0f172a;
-  border: 2px solid #92400e;
-  box-shadow:
-    inset 0 2px 0 #ffffff,
-    0 5px 0 #b45309,
-    0 7px 0 rgba(15, 23, 42, 0.16);
+  border: 1px solid #d9a441;
+  box-shadow: 0 6px 18px rgba(180, 83, 9, 0.12);
 }
 
 .bg-modal-tactile {
-  background-color: #fffdf7;
+  background-color: #fffdf9;
   color: #0f172a;
-  border: 2.5px solid #1e293b;
-  box-shadow:
-    inset 0 2px 0 #ffffff,
-    0 8px 0 rgba(15, 23, 42, 0.34);
+  border: 1px solid var(--color-border);
+  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.18);
 }
 
 .bg-inset-well {
-  background-color: #f3ede0;
-  border: 1.5px solid #d6cbb5;
-  box-shadow: inset 0 2px 0 rgba(15, 23, 42, 0.05);
+  background-color: #f4f1ea;
+  border: 1px solid rgba(15, 23, 42, 0.07);
 }
 
 .bg-input-tactile {
-  background-color: #faf6ec;
-  border: 2px solid #334155;
-  box-shadow: inset 0 2px 0 rgba(15, 23, 42, 0.08);
+  background-color: #f7f5f0;
+  border: 1px solid #d8d3c8;
   transition: border-color 0.15s ease, background-color 0.15s ease;
 }
 .bg-input-tactile:focus {
@@ -240,10 +186,8 @@ button:disabled.btn-3d-slate {
 }
 
 .bg-toast-tactile {
-  border: 2px solid #1e293b;
-  box-shadow:
-    inset 0 2px 0 rgba(255, 255, 255, 0.28),
-    0 4px 0 #1e293b;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.16);
 }
 
 /* ─── Dynamic Aurora Mesh Background ────────────────────────────────────── */
@@ -269,11 +213,14 @@ button:disabled.btn-3d-slate {
   }
 }
 
-/* ─── Sky & Cloud Background Theme ───────────────────────────────────────── */
+/* ─── Calm Sky-Blue Canvas Backdrop ─────────────────────────────────────── */
 .bg-sky-island {
-  background:
-    radial-gradient(circle at 50% 42%, rgba(224, 242, 254, 0.55) 0%, rgba(125, 211, 252, 0.2) 38%, transparent 68%),
-    linear-gradient(180deg, #0ea5e9 0%, #38bdf8 38%, #60a5fa 72%, #3b82f6 100%);
+  background-color: var(--game-canvas-bg, #7BC4E6);
+  background-image: radial-gradient(
+    ellipse at 50% 48%,
+    transparent 52%,
+    rgba(24, 68, 96, 0.08) 100%
+  );
   position: relative;
   overflow: hidden;
 }
@@ -291,6 +238,7 @@ button:disabled.btn-3d-slate {
 }
 
 .cloud-particle {
+  display: none;
   position: absolute;
   background: radial-gradient(
     ellipse at 50% 50%,
@@ -598,6 +546,24 @@ button:disabled.btn-3d-slate {
   transform-origin: 50% 100%;
   transform: rotateZ(90deg) translateY(calc(var(--w) / 2)) rotateX(-90deg);
   filter: brightness(0.88);
+}
+
+/* Toy Miniature Directional Face Shading (bỏ viền đen thô wireframe) */
+.voxel-toy .voxel-face {
+  border: 0.5px solid rgba(15, 23, 42, 0.16);
+}
+.voxel-toy .voxel-top {
+  filter: brightness(1.12);
+}
+.voxel-toy .voxel-south {
+  filter: brightness(1);
+}
+.voxel-toy .voxel-east,
+.voxel-toy .voxel-west {
+  filter: brightness(0.84);
+}
+.voxel-toy .voxel-north {
+  filter: brightness(0.75);
 }
 
 /* Bóng tiếp xúc dưới chân công trình và nhân vật */
@@ -1618,14 +1584,14 @@ button:disabled.btn-3d-slate {
   animation: memeBouncePop 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-/* ─── Settings Modal Tactile Audio Range Slider ─────────────────────────── */
+/* ─── Settings Modal Flat Audio Range Slider ────────────────────────────── */
 .audio-range-slider {
   -webkit-appearance: none;
   appearance: none;
-  height: 8px;
+  height: 6px;
   border-radius: 9999px;
-  background: #e5dcc8;
-  border: 1.5px solid #0f172a;
+  background: #e2ddd2;
+  border: none;
   outline: none;
   cursor: pointer;
 }
@@ -1633,11 +1599,11 @@ button:disabled.btn-3d-slate {
 .audio-range-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 20px;
-  height: 20px;
+  width: 18px;
+  height: 18px;
   border-radius: 9999px;
-  border: 2px solid #0f172a;
-  box-shadow: 0 2px 0 #0f172a;
+  border: 2px solid #ffffff;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.25);
   cursor: pointer;
   transition: transform 0.12s ease;
 }
@@ -1647,18 +1613,18 @@ button:disabled.btn-3d-slate {
 }
 
 .audio-range-slider::-moz-range-track {
-  height: 8px;
+  height: 6px;
   border-radius: 9999px;
-  background: #e5dcc8;
-  border: 1.5px solid #0f172a;
+  background: #e2ddd2;
+  border: none;
 }
 
 .audio-range-slider::-moz-range-thumb {
-  width: 20px;
-  height: 20px;
+  width: 18px;
+  height: 18px;
   border-radius: 9999px;
-  border: 2px solid #0f172a;
-  box-shadow: 0 2px 0 #0f172a;
+  border: 2px solid #ffffff;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.25);
   cursor: pointer;
   transition: transform 0.12s ease;
 }

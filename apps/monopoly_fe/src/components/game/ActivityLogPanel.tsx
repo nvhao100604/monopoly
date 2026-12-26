@@ -370,15 +370,15 @@ export const ActivityLogPanel: React.FC<ActivityLogPanelProps> = ({
       {isOpen && (
         <div className="bg-panel-tactile rounded-2xl w-80 overflow-visible animate-toast-pop">
           {/* Header 2 tab: Chat | Nhật ký */}
-          <div className="bg-[#f3ede0] border-b-2 border-slate-900 rounded-t-[14px] px-2.5 py-2 flex items-center justify-between gap-2">
+          <div className="bg-[#f4f1ea] border-b border-[#e2ddd2] rounded-t-2xl px-2.5 py-2 flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 flex-1 min-w-0">
               <button
                 type="button"
                 onClick={() => onSelectTab('chat')}
-                className={`flex-1 py-1.5 px-2.5 rounded-xl text-xs font-display font-extrabold uppercase tracking-wider flex items-center justify-center gap-1.5 border-2 transition-colors cursor-pointer ${
+                className={`flex-1 py-1.5 px-2.5 rounded-xl text-xs font-display font-bold uppercase tracking-wide flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
                   activeTab === 'chat'
-                    ? 'bg-amber-400 border-slate-900 text-slate-950 shadow-[0_2px_0_#0f172a]'
-                    : 'bg-[#faf6ec] border-[#d6cbb5] text-slate-600 hover:bg-[#efe6d5]'
+                    ? 'bg-amber-400 text-amber-950'
+                    : 'bg-transparent text-slate-600 hover:bg-[#e8e3d9]'
                 }`}
               >
                 <MessageCircle className="w-3.5 h-3.5 shrink-0" />
@@ -386,13 +386,13 @@ export const ActivityLogPanel: React.FC<ActivityLogPanelProps> = ({
                 {activeTab !== 'chat' && hasUnreadMention && (
                   <span
                     title="Có người nhắc đến bạn"
-                    className="min-w-[18px] h-[18px] px-1 rounded-full bg-amber-400 text-slate-950 border border-slate-900 text-[10px] font-black flex items-center justify-center leading-none"
+                    className="min-w-[18px] h-[18px] px-1 rounded-full bg-amber-300 text-amber-950 text-[10px] font-bold flex items-center justify-center leading-none"
                   >
                     @
                   </span>
                 )}
                 {activeTab !== 'chat' && unreadChatCount > 0 && (
-                  <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-white border border-slate-900 text-[10px] font-black flex items-center justify-center leading-none">
+                  <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-white text-[10px] font-bold flex items-center justify-center leading-none">
                     {unreadChatCount > 9 ? '9+' : unreadChatCount}
                   </span>
                 )}
@@ -401,16 +401,16 @@ export const ActivityLogPanel: React.FC<ActivityLogPanelProps> = ({
               <button
                 type="button"
                 onClick={() => onSelectTab('log')}
-                className={`flex-1 py-1.5 px-2.5 rounded-xl text-xs font-display font-extrabold uppercase tracking-wider flex items-center justify-center gap-1.5 border-2 transition-colors cursor-pointer ${
+                className={`flex-1 py-1.5 px-2.5 rounded-xl text-xs font-display font-bold uppercase tracking-wide flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
                   activeTab === 'log'
-                    ? 'bg-amber-400 border-slate-900 text-slate-950 shadow-[0_2px_0_#0f172a]'
-                    : 'bg-[#faf6ec] border-[#d6cbb5] text-slate-600 hover:bg-[#efe6d5]'
+                    ? 'bg-amber-400 text-amber-950'
+                    : 'bg-transparent text-slate-600 hover:bg-[#e8e3d9]'
                 }`}
               >
                 <ScrollText className="w-3.5 h-3.5 shrink-0" />
                 <span>Nhật ký</span>
                 {activeTab !== 'log' && unreadLogCount > 0 && (
-                  <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-white border border-slate-900 text-[10px] font-black flex items-center justify-center leading-none">
+                  <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-white text-[10px] font-bold flex items-center justify-center leading-none">
                     {unreadLogCount > 9 ? '9+' : unreadLogCount}
                   </span>
                 )}
@@ -454,16 +454,16 @@ export const ActivityLogPanel: React.FC<ActivityLogPanelProps> = ({
                         <div
                           className={`max-w-[88%] rounded-xl px-2.5 py-1.5 ${
                             isMentionedMe
-                              ? 'bg-amber-50 border-2 border-amber-500 text-slate-900 shadow-[0_2px_0_rgba(217,119,6,0.2)]'
+                              ? 'bg-amber-50 border border-amber-400 text-slate-900'
                               : isMine
-                                ? 'bg-emerald-50 border border-emerald-600/70 text-slate-900'
-                                : 'bg-inset-well border border-[#d6cbb5] text-slate-900'
+                                ? 'bg-emerald-50 text-slate-900'
+                                : 'bg-[#f4f1ea] text-slate-900'
                           }`}
                         >
                           <div className="flex items-center justify-between gap-2 mb-0.5">
-                            <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold text-slate-800 truncate">
+                            <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-800 truncate">
                               <span
-                                className="w-2.5 h-2.5 rounded-full border border-slate-900 shrink-0"
+                                className="w-2 h-2 rounded-full shrink-0"
                                 style={{ backgroundColor: dotColor }}
                               />
                               <span className="truncate">
@@ -504,7 +504,7 @@ export const ActivityLogPanel: React.FC<ActivityLogPanelProps> = ({
                     type="button"
                     disabled={sending}
                     onClick={() => void submitMessage(taunt, false)}
-                    className="px-2 py-1 rounded-lg bg-[#faf6ec] hover:bg-amber-100 border border-[#d6cbb5] hover:border-amber-600 text-[10px] font-extrabold text-slate-700 transition-colors cursor-pointer disabled:opacity-50"
+                    className="px-2 py-1 rounded-lg bg-[#f4f1ea] hover:bg-amber-100 text-[10px] font-bold text-slate-700 transition-colors cursor-pointer disabled:opacity-50"
                   >
                     {taunt}
                   </button>
@@ -541,7 +541,7 @@ export const ActivityLogPanel: React.FC<ActivityLogPanelProps> = ({
                         >
                           <span className="inline-flex items-center gap-2 min-w-0">
                             <span
-                              className="w-2.5 h-2.5 rounded-full border border-slate-900 shrink-0"
+                              className="w-2 h-2 rounded-full shrink-0"
                               style={{ backgroundColor: candidate.color }}
                             />
                             <span className="truncate">{candidate.label}</span>
@@ -674,13 +674,13 @@ export const ActivityLogPanel: React.FC<ActivityLogPanelProps> = ({
         {!isOpen && hasUnreadMention && (
           <span
             title="Có người nhắc đến bạn trong chat"
-            className="min-w-[20px] h-5 px-1.5 rounded-full bg-amber-400 text-slate-950 border-2 border-slate-900 text-[10px] font-black flex items-center justify-center leading-none"
+            className="min-w-[20px] h-5 px-1.5 rounded-full bg-amber-300 text-amber-950 text-[10px] font-bold flex items-center justify-center leading-none"
           >
             @
           </span>
         )}
         {!isOpen && unreadChatCount > 0 && (
-          <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-red-600 text-white border-2 border-slate-900 text-[10px] font-black flex items-center justify-center leading-none">
+          <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-red-600 text-white text-[10px] font-bold flex items-center justify-center leading-none">
             {unreadChatCount > 9 ? '9+' : unreadChatCount}
           </span>
         )}

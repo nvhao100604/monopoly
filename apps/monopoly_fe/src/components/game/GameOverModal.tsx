@@ -25,16 +25,15 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
   return (
     <div className="fixed inset-0 bg-slate-950/60 z-[200] flex items-center justify-center p-4 backdrop-blur-sm">
       <div className="bg-modal-tactile rounded-2xl max-w-2xl w-full overflow-hidden relative z-10 animate-fade-in-down">
-        <div className="bg-amber-400 px-6 py-4 text-center border-b-2 border-slate-900 flex items-center justify-center gap-2.5">
-          <Trophy className="w-6 h-6 text-slate-950" />
-          <h2 className="text-2xl font-display font-black text-slate-950 uppercase tracking-wide">
-            NGƯỜI CHIẾN THẮNG
+        <div className="px-6 pt-6 pb-3 border-b border-[#e8e3d9] text-center flex items-center justify-center gap-2.5">
+          <Trophy className="w-6 h-6 text-amber-500" />
+          <h2 className="text-2xl font-display font-bold text-slate-900">
+            Người chiến thắng
           </h2>
-          <Trophy className="w-6 h-6 text-slate-950" />
         </div>
 
         <div className="p-7 text-center space-y-5">
-          <div className="inline-block bg-[#f3ede0] border-2 border-slate-900 text-slate-800 font-extrabold text-xs uppercase tracking-[0.25em] px-4 py-1.5 rounded-full">
+          <div className="inline-block bg-[#f4f1ea] text-slate-600 font-bold text-xs uppercase tracking-[0.2em] px-4 py-1.5 rounded-full">
             Game Over
           </div>
 
@@ -44,31 +43,31 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
           </div>
 
           <div className="bg-inset-well rounded-xl p-5">
-            <h3 className="text-slate-600 font-extrabold uppercase tracking-widest text-xs mb-4 text-left border-b-2 border-[#d6cbb5] pb-3 flex items-center gap-2">
+            <h3 className="text-slate-500 font-bold uppercase tracking-widest text-xs mb-4 text-left border-b border-[#e2ddd2] pb-3 flex items-center gap-2">
               <BarChart2 className="w-4 h-4 text-amber-700" />
               <span>Bảng Xếp Hạng Chung Cuộc</span>
             </h3>
 
-            <div className="space-y-2.5">
+            <div className="space-y-2">
               {ranking.map((player) => (
                 <div
                   key={player.playerId}
-                  className={`flex items-center justify-between p-3.5 rounded-xl border-2 transition-all ${
+                  className={`flex items-center justify-between p-3.5 rounded-xl transition-colors ${
                     player.rank === 1
-                      ? 'bg-amber-100 border-amber-700 shadow-[0_3px_0_#b45309]'
-                      : 'bg-[#fffdf7] border-slate-800/30'
+                      ? 'bg-amber-50 border border-amber-300'
+                      : 'bg-[#fffdf9]'
                   } ${player.isBankrupt ? 'opacity-60 grayscale' : ''}`}
                 >
                   <div className="flex items-center gap-4">
                     <div
-                      className={`w-10 h-10 rounded-xl border-2 border-slate-900 flex items-center justify-center font-display font-black text-lg ${
+                      className={`w-10 h-10 rounded-xl flex items-center justify-center font-display font-bold text-lg ${
                         player.rank === 1
-                          ? 'bg-amber-400 text-slate-950 shadow-[0_2px_0_#0f172a]'
+                          ? 'bg-amber-400 text-amber-950'
                           : player.rank === 2
-                            ? 'bg-slate-200 text-slate-900'
+                            ? 'bg-slate-200 text-slate-800'
                             : player.rank === 3
                               ? 'bg-amber-700 text-white'
-                              : 'bg-slate-300 text-slate-700'
+                              : 'bg-slate-200 text-slate-700'
                       }`}
                     >
                       {player.rank === 1 ? (

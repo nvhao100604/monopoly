@@ -137,9 +137,9 @@ export const Dice3DModal: React.FC<Dice3DModalProps> = ({
           nonBlocking ? 'shadow-[0_24px_48px_rgba(15,23,42,0.45)]' : ''
         }`}
       >
-        <div className="bg-[#f3ede0] border-b-2 border-slate-900 px-6 py-3 flex items-center justify-center gap-2">
+        <div className="px-6 pt-5 pb-3 border-b border-[#e8e3d9] flex items-center justify-center gap-2">
           <Sparkles className="w-5 h-5 text-amber-600" />
-          <h3 className="font-display font-extrabold text-lg uppercase tracking-wider text-slate-900">
+          <h3 className="font-display font-bold text-lg text-slate-900">
             Tung Xúc Xắc
           </h3>
         </div>
@@ -181,10 +181,10 @@ export const Dice3DModal: React.FC<Dice3DModalProps> = ({
           {/* Bảng kết quả tổng điểm rõ nét */}
           <div className="flex flex-col items-center gap-1.5">
             <div
-              className={`font-display font-black text-xl px-6 py-2 rounded-xl border-2 border-slate-900 transition-all duration-200 ${
+              className={`font-display font-bold text-lg px-5 py-2 rounded-xl transition-all duration-200 ${
                 settled
-                  ? 'bg-amber-400 text-slate-950 shadow-[0_3px_0_#0f172a] scale-100'
-                  : 'bg-[#f3ede0] text-slate-500 scale-95'
+                  ? 'bg-amber-100 text-amber-950 scale-100'
+                  : 'bg-[#f4f1ea] text-slate-500 scale-95'
               }`}
             >
               {settled ? `TỔNG ĐIỂM: ${total}` : 'ĐANG TUNG...'}

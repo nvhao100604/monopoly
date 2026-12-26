@@ -163,42 +163,44 @@ export const UtilityRollModal: React.FC<UtilityRollModalProps> = ({
           nonBlocking ? 'shadow-[0_24px_48px_rgba(15,23,42,0.45)]' : ''
         }`}
       >
-        <div className="bg-emerald-600 px-5 py-3.5 border-b-2 border-slate-900 flex items-center justify-center gap-2 text-white font-display font-extrabold text-lg uppercase tracking-wider">
-          <Zap className="w-5 h-5 text-amber-300 shrink-0" />
-          <span className="truncate">{displayCellName}</span>
+        <div className="px-6 pt-5 pb-3 border-b border-[#e8e3d9] flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <Zap className="w-5 h-5 text-emerald-600 shrink-0" />
+            <span className="font-display font-bold text-lg text-slate-900 truncate">
+              {displayCellName}
+            </span>
+          </div>
+          <div className="flex items-center gap-1 shrink-0">
+            {onMinimize && (
+              <button
+                type="button"
+                onClick={onMinimize}
+                title="Thu gọn để xem bàn cờ"
+                className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-500 hover:text-slate-900 hover:bg-[#efeae0] transition-colors cursor-pointer"
+              >
+                <Minimize2 className="w-4 h-4" />
+              </button>
+            )}
+            {canQuickClose && (
+              <button
+                type="button"
+                onClick={onComplete}
+                title="Đóng và kết thúc lượt"
+                className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-500 hover:text-slate-900 hover:bg-[#efeae0] transition-colors cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
         </div>
 
         <div className="p-6">
-          <div className="flex items-center justify-between gap-2 mb-3">
-            <span className="text-slate-500 font-bold text-xs uppercase tracking-widest flex items-center gap-1">
-              <Zap className="w-3.5 h-3.5 text-amber-500" /> Công Ty Tiện Ích
-            </span>
-            <div className="flex items-center gap-1 shrink-0">
-              {onMinimize && (
-                <button
-                  type="button"
-                  onClick={onMinimize}
-                  title="Thu gọn để xem bàn cờ"
-                  className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-600 hover:text-slate-900 hover:bg-[#efe7d6] transition-colors cursor-pointer"
-                >
-                  <Minimize2 className="w-4 h-4" />
-                </button>
-              )}
-              {canQuickClose && (
-                <button
-                  type="button"
-                  onClick={onComplete}
-                  title="Đóng và kết thúc lượt"
-                  className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-600 hover:text-slate-900 hover:bg-[#efe7d6] transition-colors cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              )}
-            </div>
+          <div className="text-slate-500 font-semibold text-xs uppercase tracking-wider mb-3 flex items-center justify-center gap-1">
+            <Zap className="w-3.5 h-3.5 text-amber-500" /> Công Ty Tiện Ích
           </div>
 
           {displayOwnerName && (
-            <div className="mb-4 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-100 border-2 border-amber-700 text-amber-950 text-xs font-extrabold shadow-[0_2px_0_rgba(15,23,42,0.12)]">
+            <div className="mb-4 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-100 text-amber-900 text-xs font-bold">
               <UserCheck className="w-3.5 h-3.5 text-amber-700 shrink-0" />
               <span>
                 Chủ sở hữu:{' '}

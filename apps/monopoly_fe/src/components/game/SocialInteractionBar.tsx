@@ -123,7 +123,7 @@ export const SocialInteractionBar: React.FC<SocialInteractionBarProps> = ({
     <div className="flex flex-col items-stretch gap-1.5 pointer-events-none w-full">
       {/* Banner hướng dẫn chọn ô dán bùa */}
       {mode === 'talisman' && canPlaceTalisman && (
-        <div className="pointer-events-auto bg-panel-tactile px-3 py-1.5 rounded-xl flex items-center justify-between gap-2 border-2 border-amber-600 shadow-md">
+        <div className="pointer-events-auto bg-panel-tactile px-3 py-1.5 rounded-xl flex items-center justify-between gap-2 border-amber-400">
           <ScrollText className="w-3.5 h-3.5 text-red-700 shrink-0" />
           <span className="text-xs font-bold text-slate-800 flex-1 leading-snug">
             Chọn 1 ô trên bàn cờ để dán bùa ·{' '}
@@ -173,8 +173,8 @@ export const SocialInteractionBar: React.FC<SocialInteractionBarProps> = ({
                   title={meta.hint}
                   className={`flex flex-col items-center justify-center gap-0.5 px-2 py-1.5 rounded-lg transition-all cursor-pointer ${
                     isSelected
-                      ? 'bg-[#fef3c7] border-2 border-[#b45309] shadow-[0_2px_0_#92400e] -translate-y-[1px]'
-                      : 'bg-[#fffdf7] border border-[#d6cbb5] hover:bg-[#f6efe0]'
+                      ? 'bg-amber-100 ring-1 ring-amber-500'
+                      : 'bg-[#fffdf9] hover:bg-[#efebe2]'
                   }`}
                 >
                   <ThrowableItemSvg item={meta.id} size={24} />
@@ -215,7 +215,7 @@ export const SocialInteractionBar: React.FC<SocialInteractionBarProps> = ({
                   } vào ${opp.username}`}
                 >
                   <span
-                    className="w-2.5 h-2.5 rounded-full border border-slate-900 shrink-0"
+                    className="w-2 h-2 rounded-full shrink-0"
                     style={{ backgroundColor: opp.color }}
                   />
                   <span className="max-w-[92px] truncate text-slate-900">
@@ -230,7 +230,7 @@ export const SocialInteractionBar: React.FC<SocialInteractionBarProps> = ({
 
       {/* Thông báo ngắn gọn (nếu có lỗi từ server) */}
       {feedbackMsg && (
-        <div className="pointer-events-none px-2.5 py-1 rounded-lg bg-[#7f1d1d] text-[#fef08a] border border-[#1e293b] text-[11px] font-bold shadow-sm self-center text-center">
+        <div className="pointer-events-none px-2.5 py-1 rounded-lg bg-[#7f1d1d] text-[#fef08a] text-[11px] font-bold shadow-sm self-center text-center">
           {feedbackMsg}
         </div>
       )}
@@ -239,12 +239,12 @@ export const SocialInteractionBar: React.FC<SocialInteractionBarProps> = ({
       <div
         className={`pointer-events-auto px-2.5 py-1.5 rounded-2xl flex items-center justify-between gap-1.5 transition-shadow ${
           !isMyTurn
-            ? 'bg-panel-tactile ring-2 ring-amber-500/70'
+            ? 'bg-panel-tactile ring-1 ring-amber-400'
             : 'bg-panel-tactile opacity-95 hover:opacity-100'
         }`}
       >
         {!isMyTurn && (
-          <span className="px-2 py-0.5 rounded-lg bg-[#fef3c7] border border-[#d97706]/50 text-[#92400e] text-[10px] font-display font-black uppercase tracking-wide">
+          <span className="px-2 py-0.5 rounded-lg bg-amber-100 text-amber-900 text-[10px] font-display font-bold uppercase tracking-wide">
             Chờ lượt
           </span>
         )}

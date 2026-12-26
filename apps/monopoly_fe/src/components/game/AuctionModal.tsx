@@ -115,33 +115,31 @@ export const AuctionModal: React.FC<AuctionModalProps> = ({
       }`}
     >
       <div className="bg-modal-tactile rounded-2xl max-w-md w-full overflow-hidden relative">
-        <div className="bg-amber-400 px-5 py-3.5 text-center border-b-2 border-slate-900">
-          <h3 className="text-xl font-display font-extrabold text-slate-950 uppercase tracking-wide flex items-center justify-center gap-2">
-            <Gavel className="w-5 h-5 text-slate-950" />
+        <div className="px-6 pt-5 pb-3 border-b border-[#e8e3d9] flex items-center justify-between gap-2">
+          <h3 className="text-lg font-display font-bold text-slate-900 flex items-center gap-2">
+            <Gavel className="w-5 h-5 text-amber-700" />
             <span>Phiên Đấu Giá</span>
           </h3>
+          {onMinimize && (
+            <button
+              type="button"
+              onClick={onMinimize}
+              title="Thu gọn để xem bàn cờ"
+              className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-500 hover:text-slate-900 hover:bg-[#efeae0] transition-colors cursor-pointer shrink-0"
+            >
+              <Minimize2 className="w-4 h-4" />
+            </button>
+          )}
         </div>
 
         <div className="p-6 space-y-4">
-          <div className="flex items-center justify-between gap-2 text-slate-700">
-            <p className="text-sm font-bold flex items-center gap-1.5 min-w-0">
-              <Tag className="w-4 h-4 text-amber-700 shrink-0" />
-              <span className="shrink-0">Đang đấu giá:</span>
-              <span className="font-display font-extrabold text-amber-800 text-base truncate">
-                {cellName}
-              </span>
-            </p>
-            {onMinimize && (
-              <button
-                type="button"
-                onClick={onMinimize}
-                title="Thu gọn để xem bàn cờ"
-                className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-600 hover:text-slate-900 hover:bg-[#efe7d6] transition-colors cursor-pointer shrink-0"
-              >
-                <Minimize2 className="w-4 h-4" />
-              </button>
-            )}
-          </div>
+          <p className="text-sm font-semibold flex items-center gap-1.5 min-w-0 text-slate-600">
+            <Tag className="w-4 h-4 text-amber-700 shrink-0" />
+            <span className="shrink-0">Đang đấu giá:</span>
+            <span className="font-display font-bold text-slate-900 text-base truncate">
+              {cellName}
+            </span>
+          </p>
 
           <div className="bg-inset-well p-4 rounded-xl flex justify-between items-center">
             <div>
@@ -166,12 +164,12 @@ export const AuctionModal: React.FC<AuctionModalProps> = ({
             <>
               <div className="text-center">
                 {isMyTurn ? (
-                  <div className="inline-flex items-center gap-1.5 bg-amber-100 border border-amber-700/40 text-amber-900 font-extrabold text-xs px-3 py-1.5 rounded-lg">
+                  <div className="inline-flex items-center gap-1.5 bg-amber-100 text-amber-900 font-bold text-xs px-3 py-1.5 rounded-lg">
                     <Zap className="w-3.5 h-3.5 text-amber-700" /> Đến lượt bạn ra giá!
                   </div>
                 ) : (
-                  <div className="inline-flex items-center gap-1.5 bg-[#f3ede0] border border-[#d6cbb5] text-slate-700 font-bold text-xs px-3 py-1.5 rounded-lg">
-                    <Clock className="w-3.5 h-3.5 text-amber-700 animate-pulse" />
+                  <div className="inline-flex items-center gap-1.5 bg-[#f4f1ea] text-slate-700 font-semibold text-xs px-3 py-1.5 rounded-lg">
+                    <Clock className="w-3.5 h-3.5 text-amber-700" />
                     <span>
                       Đang chờ <strong className="text-slate-900">{currentBidderName}</strong> ra giá...
                     </span>
@@ -180,13 +178,13 @@ export const AuctionModal: React.FC<AuctionModalProps> = ({
               </div>
 
               {errorMsg && (
-                <div className="bg-red-100 text-red-800 p-3 rounded-xl text-sm text-center font-bold border-2 border-red-800/40 flex items-center justify-center gap-2">
-                  <AlertCircle className="w-4 h-4 text-red-700 flex-shrink-0" />
+                <div className="bg-red-50 text-red-700 p-3 rounded-xl text-sm text-center font-semibold border border-red-200 flex items-center justify-center gap-2">
+                  <AlertCircle className="w-4 h-4 text-red-600 flex-shrink-0" />
                   <span>{errorMsg}</span>
                 </div>
               )}
 
-              <div className="pt-3 border-t-2 border-dashed border-[#d6cbb5] space-y-3">
+              <div className="pt-3 border-t border-[#e8e3d9] space-y-3">
                 <div className="flex gap-3">
                   <div className="flex-1 relative">
                     <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-amber-700 font-display font-black text-lg">
@@ -229,8 +227,8 @@ export const AuctionModal: React.FC<AuctionModalProps> = ({
             </>
           ) : (
             <div className="pt-1 text-center space-y-3">
-              <div className="inline-flex items-center gap-2 text-slate-700 font-bold text-sm">
-                <Clock className="w-4 h-4 text-amber-600 animate-pulse shrink-0" />
+              <div className="inline-flex items-center gap-2 text-slate-700 font-semibold text-sm">
+                <Clock className="w-4 h-4 text-amber-600 shrink-0" />
                 <span>
                   Đang chờ <strong className="text-slate-950">{currentBidderName}</strong> ra giá...
                 </span>
@@ -243,10 +241,10 @@ export const AuctionModal: React.FC<AuctionModalProps> = ({
                     return (
                       <span
                         key={bidderId}
-                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-extrabold ${
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold ${
                           isActing
-                            ? 'bg-amber-300 border-2 border-slate-900 text-slate-950'
-                            : 'bg-[#f3ede0] text-slate-600'
+                            ? 'bg-amber-200 text-amber-950'
+                            : 'bg-[#f4f1ea] text-slate-600'
                         }`}
                       >
                         <span>{getPlayerName(bidderId)}</span>

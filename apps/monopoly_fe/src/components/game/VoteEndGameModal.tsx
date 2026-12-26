@@ -32,10 +32,10 @@ export const VoteEndGameModal: React.FC<VoteEndGameModalProps> = ({
   return (
     <div className="fixed inset-0 bg-slate-950/60 z-[150] flex items-center justify-center p-4 backdrop-blur-sm">
       <div className="bg-modal-tactile rounded-2xl max-w-md w-full overflow-hidden relative">
-        <div className="bg-amber-400 px-5 py-3.5 text-center border-b-2 border-slate-900">
-          <h3 className="text-lg font-display font-extrabold text-slate-950 uppercase tracking-wider flex items-center justify-center gap-2">
-            <AlertTriangle className="w-5 h-5 text-slate-950" />
-            <span>BỎ PHIẾU KẾT THÚC GAME</span>
+        <div className="px-6 pt-5 pb-3 border-b border-[#e8e3d9] text-center">
+          <h3 className="text-lg font-display font-bold text-slate-900 flex items-center justify-center gap-2">
+            <AlertTriangle className="w-5 h-5 text-amber-600" />
+            <span>Bỏ phiếu kết thúc game</span>
           </h3>
         </div>
 
@@ -79,7 +79,7 @@ export const VoteEndGameModal: React.FC<VoteEndGameModalProps> = ({
               </button>
             </div>
           ) : (
-            <div className="bg-emerald-100 text-emerald-900 py-3.5 rounded-xl font-extrabold text-sm border-2 border-emerald-700/40 flex items-center justify-center gap-2">
+            <div className="bg-emerald-50 text-emerald-800 py-3.5 rounded-xl font-bold text-sm border border-emerald-200 flex items-center justify-center gap-2">
               <Check className="w-4 h-4 text-emerald-700" />
               <span>Bạn đã bỏ phiếu Đồng ý. Đang chờ phản hồi...</span>
             </div>

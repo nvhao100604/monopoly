@@ -55,11 +55,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         className="bg-modal-tactile rounded-2xl w-full max-w-sm overflow-hidden text-slate-900"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Header thanh mực navy/kem */}
-        <div className="bg-[#f3ede0] border-b-2 border-slate-900 px-5 py-3.5 flex items-center justify-between gap-2">
+        {/* Header phẳng, thoáng */}
+        <div className="px-5 pt-5 pb-3 border-b border-[#e8e3d9] flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <Settings className="w-5 h-5 text-slate-800 shrink-0" />
-            <h2 className="font-display font-extrabold text-lg uppercase tracking-wide text-slate-900 truncate">
+            <Settings className="w-5 h-5 text-slate-700 shrink-0" />
+            <h2 className="font-display font-bold text-lg text-slate-900 truncate">
               Cài đặt
             </h2>
           </div>
@@ -85,13 +85,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             onClick={() =>
               updateSettings({ masterMuted: !settings.masterMuted })
             }
-            className={`w-full rounded-xl border-2 px-3.5 py-2.5 flex items-center justify-between gap-3 transition-colors cursor-pointer ${
+            className={`w-full rounded-xl border px-3.5 py-2.5 flex items-center justify-between gap-3 transition-colors cursor-pointer ${
               settings.masterMuted
-                ? 'bg-red-50 border-red-400 text-red-900'
-                : 'bg-[#faf6ec] border-[#d6cbb5] hover:bg-[#f3ede0] text-slate-800'
+                ? 'bg-red-50 border-red-200 text-red-900'
+                : 'bg-[#f7f5f0] border-[#e2ddd2] hover:bg-[#efebe2] text-slate-800'
             }`}
           >
-            <span className="flex items-center gap-2.5 text-sm font-extrabold">
+            <span className="flex items-center gap-2.5 text-sm font-bold">
               {settings.masterMuted ? (
                 <VolumeX className="w-4 h-4 text-red-600 shrink-0" />
               ) : (
@@ -101,13 +101,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </span>
 
             <span
-              className={`w-11 h-6 rounded-full border-2 border-slate-900 p-0.5 flex items-center transition-colors shrink-0 ${
+              className={`w-10 h-6 rounded-full p-0.5 flex items-center transition-colors shrink-0 ${
                 settings.masterMuted
                   ? 'bg-red-500 justify-end'
-                  : 'bg-[#e6decb] justify-start'
+                  : 'bg-[#ddd7ca] justify-start'
               }`}
             >
-              <span className="w-4 h-4 rounded-full bg-white border border-slate-900 shadow-sm block" />
+              <span className="w-5 h-5 rounded-full bg-white shadow-sm block" />
             </span>
           </button>
 
@@ -127,10 +127,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   aria-label={
                     settings.bgmEnabled ? 'Tắt nhạc nền' : 'Bật nhạc nền'
                   }
-                  className={`w-8 h-8 rounded-lg border-2 flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
+                  className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
                     settings.bgmEnabled && !settings.masterMuted
-                      ? 'bg-emerald-500 border-slate-900 text-white shadow-[0_2px_0_#0f172a]'
-                      : 'bg-[#ebe4d4] border-[#bfb39a] text-slate-500'
+                      ? 'bg-emerald-600 text-white'
+                      : 'bg-[#e6e1d6] text-slate-500'
                   }`}
                 >
                   <Music className="w-4 h-4" />
@@ -183,10 +183,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       ? 'Tắt hiệu ứng âm thanh'
                       : 'Bật hiệu ứng âm thanh'
                   }
-                  className={`w-8 h-8 rounded-lg border-2 flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
+                  className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
                     settings.sfxEnabled && !settings.masterMuted
-                      ? 'bg-amber-400 border-slate-900 text-slate-950 shadow-[0_2px_0_#0f172a]'
-                      : 'bg-[#ebe4d4] border-[#bfb39a] text-slate-500'
+                      ? 'bg-amber-400 text-amber-950'
+                      : 'bg-[#e6e1d6] text-slate-500'
                   }`}
                 >
                   <Sparkles className="w-4 h-4" />
@@ -201,7 +201,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   type="button"
                   onClick={playTestSfx}
                   disabled={sfxDimmed || sfxPercent === 0}
-                  className="px-2.5 py-1 rounded-lg border-2 border-slate-900 bg-amber-300 hover:bg-amber-400 disabled:opacity-45 disabled:cursor-not-allowed text-slate-950 text-[11px] font-extrabold flex items-center gap-1 shadow-[0_2px_0_#0f172a] active:translate-y-[1px] active:shadow-none transition-all cursor-pointer"
+                  className="px-2.5 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 disabled:opacity-45 disabled:cursor-not-allowed text-amber-950 text-[11px] font-bold flex items-center gap-1 transition-colors cursor-pointer"
                 >
                   <Play className="w-3 h-3 fill-current" />
                   Nghe thử

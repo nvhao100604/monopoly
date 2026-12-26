@@ -2,6 +2,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { apiService, ApiRequestError } from '@/game/services/api.service';
+import type { CharacterType } from '@/game/services/socket.service';
 import { broadcastTabEvent, subscribeTabEvents } from '@/game/utils/tabSync';
 import {
   Dices,
@@ -47,7 +48,28 @@ export default function LobbyPage() {
   const [historyLoading, setHistoryLoading] = useState(false);
 
   const [roomId, setRoomId] = useState('');
+  const [characterType, setCharacterType] = useState<CharacterType>('male');
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem('monopoly_character_type');
+      if (saved === 'male' || saved === 'female' || saved === 'y') {
+        setCharacterType(saved);
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const handleSelectCharacter = (next: CharacterType) => {
+    setCharacterType(next);
+    try {
+      localStorage.setItem('monopoly_character_type', next);
+    } catch {
+      // ignore
+    }
+  };
   const [error, setError] = useState('');
   const [editingUsername, setEditingUsername] = useState(false);
   const [newUsername, setNewUsername] = useState('');
@@ -168,7 +190,11 @@ export default function LobbyPage() {
     setLoading(true);
     setError('');
     try {
-      const res = await apiService.joinRoom(roomId || undefined, role);
+      const res = await apiService.joinRoom(
+        roomId || undefined,
+        role,
+        characterType,
+      );
       // Lưu session info vào cả sessionStorage và localStorage để đồng bộ giữa các tab
       const sessionPayload = JSON.stringify({
         sessionId: res.sessionId,
@@ -328,6 +354,88 @@ export default function LobbyPage() {
               {error}
             </div>
           )}
+
+          <div className="mb-4">
+            <label className="text-slate-600 text-xs font-extrabold mb-2 block uppercase tracking-widest">
+              Kiểu nhân vật
+            </label>
+            <div className="grid grid-cols-3 gap-2">
+              {(
+                [
+                  { id: 'male', label: 'Nam' },
+                  { id: 'female', label: 'Nữ' },
+                  { id: 'y', label: 'Học Y' },
+                ] as const
+              ).map((item) => {
+                const isSelected = characterType === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => handleSelectCharacter(item.id)}
+                    aria-pressed={isSelected}
+                    className={`rounded-xl px-2 py-2 flex flex-col items-center justify-center gap-1 border transition-colors cursor-pointer ${
+                      isSelected
+                        ? 'bg-emerald-50 border-emerald-600 text-emerald-950'
+                        : 'bg-[#f7f5f0] border-[#d8d3c8] text-slate-700 hover:bg-[#efebe2]'
+                    }`}
+                  >
+                    <svg viewBox="0 0 38 32" className="w-8 h-7 block" aria-hidden="true">
+                      {item.id === 'female' && (
+                        <>
+                          {/* Chùm tóc đuôi ngựa rủ nhẹ sang bên */}
+                          <path d="M26 11C31 11 34 14 33 21C32.5 23.5 30 24 28.5 22.5C28 19 27.5 16 25.5 14Z" fill="#1e293b" />
+                          {/* Dây buộc tóc nhỏ */}
+                          <ellipse cx="26.8" cy="12.2" rx="1.6" ry="2.2" fill="#fef08a" stroke="#1e293b" strokeWidth="0.8" />
+                        </>
+                      )}
+                      <rect x="8" y="8" width="20" height="18" rx="6" fill="#fdecc8" stroke="#1e293b" strokeWidth="1.2" />
+                      {item.id === 'male' && (
+                        <>
+                          <path d="M7 12C7 7 12 4 18 4C24 4 29 7 29 12H7Z" fill="#10b981" />
+                          <path d="M10 11H31L29 13.5H10V11Z" fill="#059669" />
+                          <ellipse cx="14.5" cy="17" rx="1.6" ry="2.2" fill="#1e293b" />
+                          <ellipse cx="21.5" cy="17" rx="1.6" ry="2.2" fill="#1e293b" />
+                          <path d="M15 21.5C16.5 23.2 19.5 23.2 21 21.5" stroke="#1e293b" strokeWidth="1.6" strokeLinecap="round" fill="none" />
+                        </>
+                      )}
+                      {item.id === 'female' && (
+                        <>
+                          {/* Mái tóc gọn ôm đỉnh đầu */}
+                          <path d="M7.5 13C7.5 7 12 4.5 18 4.5C24 4.5 28.5 7 28.5 13H7.5Z" fill="#1e293b" />
+                          <ellipse cx="14.5" cy="17" rx="1.5" ry="2.1" fill="#1e293b" />
+                          <ellipse cx="21.5" cy="17" rx="1.5" ry="2.1" fill="#1e293b" />
+                          <path d="M12.5 15.2L13.6 16M23.5 15.2L22.4 16" stroke="#1e293b" strokeWidth="1.2" strokeLinecap="round" />
+                          <path d="M15 21.5C16.5 23.2 19.5 23.2 21 21.5" stroke="#1e293b" strokeWidth="1.6" strokeLinecap="round" fill="none" />
+                        </>
+                      )}
+                      {item.id === 'y' && (
+                        <>
+                          {/* Tóc gọn gàng, cân đối trên đỉnh đầu */}
+                          <path d="M7.5 13C7.5 7 12 4.5 18 4.5C24 4.5 28.5 7 28.5 13H7.5Z" fill="#334155" />
+                          {/* Khuôn mặt nháy mắt */}
+                          <ellipse cx="14.5" cy="17" rx="1.5" ry="2.1" fill="#1e293b" />
+                          <path d="M19.8 17.2C20.8 15.6 22.8 15.6 23.6 17.2" stroke="#1e293b" strokeWidth="1.6" strokeLinecap="round" fill="none" />
+                          <path d="M15 21.5C16.6 23.2 19.6 23.2 21.2 21.2" stroke="#1e293b" strokeWidth="1.6" strokeLinecap="round" fill="none" />
+                          {/* Cổ áo blouse trắng với ve chữ V lộ áo trong & ống nghe nhỏ */}
+                          <path d="M8 24.5H28V30.5C28 31.1 27.5 31.5 26.8 31.5H9.2C8.5 31.5 8 31.1 8 30.5V24.5Z" fill="#f8fafc" stroke="#94a3b8" strokeWidth="1" />
+                          <path d="M13.5 24.5H22.5L18 30.2Z" fill="#10b981" />
+                          <path d="M13.5 24.5L18 30.2L15.4 30.8L12.2 26.2Z" fill="#ffffff" stroke="#cbd5e1" strokeWidth="0.7" />
+                          <path d="M22.5 24.5L18 30.2L20.6 30.8L23.8 26.2Z" fill="#ffffff" stroke="#cbd5e1" strokeWidth="0.7" />
+                          <path d="M12.5 24.5C12.2 27.2 13.8 29 15.4 29.6" stroke="#334155" strokeWidth="1.2" strokeLinecap="round" fill="none" />
+                          <path d="M23.5 24.5C23.8 27.2 22.2 29 21.8 29.6" stroke="#334155" strokeWidth="1.2" strokeLinecap="round" fill="none" />
+                          <circle cx="21.8" cy="29.9" r="1.2" fill="#94a3b8" stroke="#334155" strokeWidth="0.7" />
+                        </>
+                      )}
+                    </svg>
+                    <span className="font-display font-bold text-xs leading-tight">
+                      {item.label}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
 
           <div className="mb-5">
             <label className="text-slate-600 text-xs font-extrabold mb-2 block uppercase tracking-widest">

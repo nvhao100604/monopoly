@@ -23,6 +23,8 @@ export interface SendChatAck {
   error?: string;
 }
 
+export type CharacterType = 'male' | 'female' | 'y';
+
 export type ThrowableItemType =
   | 'brick'
   | 'rock'
@@ -96,6 +98,7 @@ class SocketService {
     this.socket.on('TALISMAN_TRIGGERED', (data) => this.emitLocal('TALISMAN_TRIGGERED', data));
     this.socket.on('ITEM_THROWN', (data) => this.emitLocal('ITEM_THROWN', data));
     this.socket.on('PLAYER_JOINED', (data) => this.emitLocal('PLAYER_JOINED', data));
+    this.socket.on('PLAYER_CHARACTER_UPDATED', (data) => this.emitLocal('PLAYER_CHARACTER_UPDATED', data));
     this.socket.on('PLAYER_MOVED', (data) => this.emitLocal('PLAYER_MOVED', data));
     this.socket.on('PROPERTY_BOUGHT', (data) => this.emitLocal('PROPERTY_BOUGHT', data));
     this.socket.on('PROPERTY_UPGRADED', (data) => this.emitLocal('PROPERTY_UPGRADED', data));
@@ -130,6 +133,33 @@ class SocketService {
     if (!this.socket) return;
     this.socket.emit('JOIN_ROOM', { gameSessionId, playerId, role }, (response: any) => {
       console.log('Join room response:', response);
+    });
+  }
+
+  updateCharacter(
+    gameSessionId: string,
+    playerId: string,
+    characterType: CharacterType,
+  ): Promise<{ ok: boolean; error?: string }> {
+    return new Promise((resolve) => {
+      if (!this.socket) {
+        resolve({ ok: false, error: 'Chưa kết nối tới máy chủ.' });
+        return;
+      }
+      this.socket.emit(
+        'UPDATE_CHARACTER',
+        { gameSessionId, playerId, characterType },
+        (response: any) => {
+          if (response?.status === 'success') {
+            resolve({ ok: true });
+          } else {
+            resolve({
+              ok: false,
+              error: response?.message || 'Không thể đổi nhân vật lúc này.',
+            });
+          }
+        },
+      );
     });
   }
 

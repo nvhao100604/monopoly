@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import type {
+  CharacterType,
   TalismanPlacedPayload,
   ThrowableItemType,
 } from '@/game/services/socket.service';
@@ -159,8 +160,12 @@ function VoxelBox({
   wallColor,
   topColor,
   wallClassName = '',
+  toy = false,
   topContent,
   frontContent,
+  backContent,
+  leftContent,
+  rightContent,
 }: {
   w: number;
   d: number;
@@ -169,8 +174,12 @@ function VoxelBox({
   wallColor: string;
   topColor: string;
   wallClassName?: string;
+  toy?: boolean;
   topContent?: React.ReactNode;
   frontContent?: React.ReactNode;
+  backContent?: React.ReactNode;
+  leftContent?: React.ReactNode;
+  rightContent?: React.ReactNode;
 }) {
   const style = {
     '--w': `${w}px`,
@@ -180,7 +189,7 @@ function VoxelBox({
   } as React.CSSProperties;
 
   return (
-    <div className="voxel-box" style={style}>
+    <div className={`voxel-box ${toy ? 'voxel-toy' : ''}`} style={style}>
       <div className="voxel-face voxel-top" style={{ backgroundColor: topColor }}>
         {topContent}
       </div>
@@ -191,17 +200,23 @@ function VoxelBox({
         {frontContent}
       </div>
       <div
-        className={`voxel-face voxel-north ${wallClassName}`}
+        className={`voxel-face voxel-north ${backContent ? '' : wallClassName}`}
         style={{ backgroundColor: wallColor }}
-      />
+      >
+        {backContent}
+      </div>
       <div
-        className={`voxel-face voxel-east ${wallClassName}`}
+        className={`voxel-face voxel-east ${rightContent ? '' : wallClassName}`}
         style={{ backgroundColor: wallColor }}
-      />
+      >
+        {rightContent}
+      </div>
       <div
-        className={`voxel-face voxel-west ${wallClassName}`}
+        className={`voxel-face voxel-west ${leftContent ? '' : wallClassName}`}
         style={{ backgroundColor: wallColor }}
-      />
+      >
+        {leftContent}
+      </div>
     </div>
   );
 }
@@ -319,6 +334,7 @@ function PlayerCharacter3D({
   capColor,
   initial,
   username,
+  characterType = 'male',
   isCurrentTurn,
   isBankrupt,
   hopTick,
@@ -336,6 +352,7 @@ function PlayerCharacter3D({
   capColor: string;
   initial: string;
   username?: string;
+  characterType?: CharacterType;
   isCurrentTurn: boolean;
   isBankrupt: boolean;
   hopTick: number;
@@ -420,8 +437,15 @@ function PlayerCharacter3D({
       {/* Vòng sáng chân đế cho người đang tới lượt */}
       {isCurrentTurn && !isBankrupt && <div className="active-turn-ring" />}
 
-      {/* Bóng đổ trên mặt bàn */}
-      <div className="piece-ground-shadow" style={{ width: '24px', height: '24px' }} />
+      {/* Bóng đổ tiếp xúc ôm sát chân đế tròn */}
+      <div
+        className="piece-ground-shadow"
+        style={{
+          width: '24px',
+          height: '24px',
+          background: 'rgba(15, 23, 42, 0.32)',
+        }}
+      />
 
       {/* Lớp phản ứng rung lắc / bẹp / nghiêng khi trúng vật phẩm ném */}
       <div
@@ -443,51 +467,450 @@ function PlayerCharacter3D({
             className={hopTick > 0 ? 'animate-pawn-hop' : ''}
             style={{ transformStyle: 'preserve-3d' }}
           >
-            {/* 1. Chân đế gỗ tối màu */}
-            <VoxelBox w={20} d={20} h={4} z={0} wallColor="#334155" topColor="#475569" />
+              {/* 1. Đế đứng tròn gọn, mỏng */}
+              <div
+                style={{
+                  position: 'absolute',
+                  left: '-11px',
+                  top: '-11px',
+                  width: '22px',
+                  height: '22px',
+                  borderRadius: '9999px',
+                  background: 'radial-gradient(circle at 35% 30%, #64748b 0%, #334155 72%, #1e293b 100%)',
+                  boxShadow: '0 1.5px 0 #1e293b',
+                  transform: 'translateZ(1.4px)',
+                  pointerEvents: 'none',
+                }}
+              />
+              <div
+                style={{
+                  position: 'absolute',
+                  left: '-9px',
+                  top: '-9px',
+                  width: '18px',
+                  height: '18px',
+                  borderRadius: '9999px',
+                  background: '#475569',
+                  border: '1px solid rgba(255, 255, 255, 0.22)',
+                  transform: 'translateZ(2.8px)',
+                  pointerEvents: 'none',
+                }}
+              />
 
-            {/* 2. Thân áo theo màu người chơi */}
-            <VoxelBox w={14} d={14} h={13} z={4} wallColor={bodyColor} topColor={capColor} />
+              {/* 2. Thân áo theo biến thể nhân vật (chất liệu đồ chơi nhựa mờ) */}
+              {characterType === 'female' ? (
+                <>
+                  {/* Chân váy hơi loe nhẹ cho nhân vật Nữ */}
+                  <VoxelBox
+                    toy
+                    w={16.5}
+                    d={13.5}
+                    h={5.2}
+                    z={2.8}
+                    wallColor={bodyColor}
+                    topColor={capColor}
+                  />
+                  {/* Thân áo trên thon gọn */}
+                  <VoxelBox
+                    toy
+                    w={12.5}
+                    d={10.5}
+                    h={6.0}
+                    z={8.0}
+                    wallColor={bodyColor}
+                    topColor={bodyColor}
+                  />
+                </>
+              ) : characterType === 'y' ? (
+                <VoxelBox
+                  toy
+                  w={13}
+                  d={11}
+                  h={11}
+                  z={2.8}
+                  wallColor="#f8fafc"
+                  topColor="#ffffff"
+                  frontContent={
+                    <svg
+                      viewBox="0 0 39 33"
+                      className="w-full h-full block"
+                      fill="none"
+                      aria-hidden="true"
+                    >
+                      {/* Nền áo blouse trắng */}
+                      <rect x="0" y="0" width="39" height="33" fill="#f8fafc" />
+                      {/* Phần áo trong mang màu đại diện của người chơi lộ qua cổ chữ V */}
+                      <path d="M12.5 0H26.5L19.5 16.5Z" fill={bodyColor} />
+                      {/* Đường xẻ giữa thân áo blouse */}
+                      <line x1="19.5" y1="16.5" x2="19.5" y2="33" stroke="#cbd5e1" strokeWidth="1.2" />
+                      {/* Cúc áo blouse nhỏ */}
+                      <circle cx="19.5" cy="21" r="1" fill="#94a3b8" />
+                      <circle cx="19.5" cy="27" r="1" fill="#94a3b8" />
+                      {/* Ve áo blouse chữ V hai bên */}
+                      <path
+                        d="M12.5 0L19.5 16.5L15 17.5L9.5 6L12.5 0Z"
+                        fill="#ffffff"
+                        stroke="#cbd5e1"
+                        strokeWidth="1"
+                        strokeLinejoin="round"
+                      />
+                      <path
+                        d="M26.5 0L19.5 16.5L24 17.5L29.5 6L26.5 0Z"
+                        fill="#ffffff"
+                        stroke="#cbd5e1"
+                        strokeWidth="1"
+                        strokeLinejoin="round"
+                      />
+                      {/* Ống nghe y tế vắt gọn quanh cổ */}
+                      <path
+                        d="M11 0.5C10 6.5 12.2 12 16 14.5"
+                        stroke="#334155"
+                        strokeWidth="1.8"
+                        strokeLinecap="round"
+                      />
+                      <path
+                        d="M28 0.5C29 6.5 26.8 12 24.5 15.5V20.5"
+                        stroke="#334155"
+                        strokeWidth="1.8"
+                        strokeLinecap="round"
+                      />
+                      {/* Mặt tròn ống nghe */}
+                      <circle cx="24.5" cy="21.5" r="2.2" fill="#94a3b8" stroke="#334155" strokeWidth="1.2" />
+                      {/* Túi áo ngực bên trái kèm thẻ tên điểm dải pastel mảnh */}
+                      <rect x="4.5" y="19" width="8.5" height="9" rx="1.2" fill="#ffffff" stroke="#cbd5e1" strokeWidth="1" />
+                      <rect x="5.7" y="16.4" width="6.2" height="3.2" rx="0.6" fill="#fef3c7" stroke="#94a3b8" strokeWidth="0.6" />
+                      <rect x="6.4" y="17.2" width="1.6" height="1.6" rx="0.3" fill="#fda4af" />
+                      <rect x="8.3" y="17.2" width="1.6" height="1.6" rx="0.3" fill="#7dd3fc" />
+                      <rect x="10.2" y="17.2" width="1.1" height="1.6" rx="0.3" fill="#86efac" />
+                    </svg>
+                  }
+                />
+              ) : (
+                <VoxelBox
+                  toy
+                  w={13}
+                  d={11}
+                  h={11}
+                  z={2.8}
+                  wallColor={bodyColor}
+                  topColor={bodyColor}
+                />
+              )}
 
-            {/* 3. Đầu chibi màu kem với gương mặt tối giản ở mặt trước */}
-            <VoxelBox
-              w={16}
-              d={16}
-              h={13}
-              z={17}
-              wallColor="#fef3c7"
-              topColor={capColor}
-              frontContent={
-                <div className="w-full h-full flex flex-col items-center justify-center gap-0.5">
-                  <div className="flex items-center gap-1.5">
-                    <span className="w-[2.5px] h-[2.5px] rounded-full bg-slate-900" />
-                    <span className="w-[2.5px] h-[2.5px] rounded-full bg-slate-900" />
+              {/* 2b. Hai tay nhỏ cân đối hai bên thân */}
+              <div
+                style={{
+                  position: 'absolute',
+                  left: 0,
+                  top: 0,
+                  transform: 'translate3d(-8.5px, 0px, 0px)',
+                  transformStyle: 'preserve-3d',
+                }}
+              >
+                <VoxelBox
+                  toy
+                  w={3.8}
+                  d={4.8}
+                  h={7.5}
+                  z={4.5}
+                  wallColor={characterType === 'y' ? '#f8fafc' : bodyColor}
+                  topColor={characterType === 'y' ? '#ffffff' : bodyColor}
+                />
+              </div>
+              <div
+                style={{
+                  position: 'absolute',
+                  left: 0,
+                  top: 0,
+                  transform: 'translate3d(8.5px, 0px, 0px)',
+                  transformStyle: 'preserve-3d',
+                }}
+              >
+                <VoxelBox
+                  toy
+                  w={3.8}
+                  d={4.8}
+                  h={7.5}
+                  z={4.5}
+                  wallColor={characterType === 'y' ? '#f8fafc' : bodyColor}
+                  topColor={characterType === 'y' ? '#ffffff' : bodyColor}
+                />
+              </div>
+
+              {/* 2c. Cổ áo trắng (Nam/Nữ) hoặc cổ áo blouse trắng gọn gàng (Học Y) */}
+              {characterType === 'y' ? (
+                <VoxelBox
+                  toy
+                  w={14.5}
+                  d={12.5}
+                  h={1.8}
+                  z={13.8}
+                  wallColor="#f8fafc"
+                  topColor="#ffffff"
+                  frontContent={
+                    <div className="w-full h-full flex justify-center bg-[#f8fafc]">
+                      <span
+                        className="h-full w-[42%]"
+                        style={{ backgroundColor: bodyColor }}
+                      />
+                    </div>
+                  }
+                />
+              ) : (
+                <VoxelBox
+                  toy
+                  w={14.5}
+                  d={12.5}
+                  h={1.8}
+                  z={13.8}
+                  wallColor="#f8fafc"
+                  topColor="#ffffff"
+                />
+              )}
+
+              {/* 3. Đầu chibi màu kem với khuôn mặt SVG tối giản theo từng nhân vật */}
+              <VoxelBox
+                toy
+                w={15}
+                d={14}
+                h={12}
+                z={15.6}
+                wallColor="#fdecc8"
+                topColor="#fef3c7"
+                frontContent={
+                  <div className="w-full h-full flex items-center justify-center">
+                    <svg
+                      viewBox="0 0 40 32"
+                      className="w-full h-full block"
+                      fill="none"
+                      aria-hidden="true"
+                    >
+                      {characterType === 'female' ? (
+                        <>
+                          <ellipse cx="14" cy="13.5" rx="2.2" ry="3.3" fill="#1E293B" />
+                          <ellipse cx="26" cy="13.5" rx="2.2" ry="3.3" fill="#1E293B" />
+                          <path d="M10.5 11.4L12.6 12.6" stroke="#1E293B" strokeWidth="1.6" strokeLinecap="round" />
+                          <path d="M29.5 11.4L27.4 12.6" stroke="#1E293B" strokeWidth="1.6" strokeLinecap="round" />
+                          <path
+                            d="M14.5 21C16.8 24 23.2 24 25.5 21"
+                            stroke="#1E293B"
+                            strokeWidth="2"
+                            strokeLinecap="round"
+                            fill="none"
+                          />
+                        </>
+                      ) : characterType === 'y' ? (
+                        <>
+                          <ellipse cx="14" cy="13.5" rx="2.3" ry="3.3" fill="#1E293B" />
+                          <path
+                            d="M23.2 14.2C24.6 11.4 27.6 11.4 29 14.2"
+                            stroke="#1E293B"
+                            strokeWidth="2.1"
+                            strokeLinecap="round"
+                            fill="none"
+                          />
+                          <path
+                            d="M14.5 20.8C17 24.2 23.4 24.2 26 20.2"
+                            stroke="#1E293B"
+                            strokeWidth="2"
+                            strokeLinecap="round"
+                            fill="none"
+                          />
+                        </>
+                      ) : (
+                        <>
+                          <ellipse cx="14" cy="13.5" rx="2.3" ry="3.4" fill="#1E293B" />
+                          <ellipse cx="26" cy="13.5" rx="2.3" ry="3.4" fill="#1E293B" />
+                          <path
+                            d="M14.5 21C16.8 24 23.2 24 25.5 21"
+                            stroke="#1E293B"
+                            strokeWidth="2"
+                            strokeLinecap="round"
+                            fill="none"
+                          />
+                        </>
+                      )}
+                    </svg>
                   </div>
-                  <span className="w-1.5 h-[1.5px] rounded-full bg-amber-800/80" />
-                </div>
-              }
-              topContent={
-                <span className="font-display font-black text-[10px] leading-none text-white drop-shadow-sm select-none">
-                  {initial}
-                </span>
-              }
-            />
+                }
+              />
 
-            {/* 4. Mũ chóp nhỏ cùng màu phía trên */}
-            <VoxelBox
-              w={18}
-              d={18}
-              h={3}
-              z={30}
-              wallColor={capColor}
-              topColor={bodyColor}
-              topContent={
-                <span className="font-display font-black text-[11px] leading-none text-white select-none">
-                  {initial}
-                </span>
-              }
-            />
-          </div>
+              {/* 4. Kiểu mũ / tóc đặc trưng cho 3 biến thể */}
+              {characterType === 'female' ? (
+                <>
+                  {/* Mái tóc gọn ôm đỉnh đầu (tóc đen tự động cho nhân vật nữ) in chữ cái đại diện */}
+                  <VoxelBox
+                    toy
+                    w={16.2}
+                    d={15}
+                    h={3.4}
+                    z={27.4}
+                    wallColor="#1e293b"
+                    topColor="#111827"
+                    topContent={
+                      <span className="font-display font-black text-[11px] leading-none text-white drop-shadow-[0_1px_1px_rgba(0,0,0,0.65)] select-none">
+                        {initial}
+                      </span>
+                    }
+                  />
+                  {/* Khối tóc gáy ôm gọn phía sau đầu */}
+                  <div
+                    style={{
+                      position: 'absolute',
+                      left: 0,
+                      top: 0,
+                      transform: 'translate3d(0px, -7.8px, 0px)',
+                      transformStyle: 'preserve-3d',
+                    }}
+                  >
+                    <VoxelBox
+                      toy
+                      w={15.2}
+                      d={2.6}
+                      h={9.2}
+                      z={18.8}
+                      wallColor="#1e293b"
+                      topColor="#111827"
+                    />
+                  </div>
+                  {/* Vòng dây buộc tóc sáng màu tạo điểm nhấn ở gáy */}
+                  <div
+                    style={{
+                      position: 'absolute',
+                      left: 0,
+                      top: 0,
+                      transform: 'translate3d(0px, -10.2px, 0px)',
+                      transformStyle: 'preserve-3d',
+                    }}
+                  >
+                    <VoxelBox
+                      toy
+                      w={5.6}
+                      d={2.4}
+                      h={3.6}
+                      z={23.2}
+                      wallColor="#fef08a"
+                      topColor="#fef9c3"
+                    />
+                  </div>
+                  {/* Đuôi ngựa (ponytail) nổi rõ phía sau đầu, dễ nhìn ở mọi góc 3D / Isometric / Top-down */}
+                  <div
+                    style={{
+                      position: 'absolute',
+                      left: 0,
+                      top: 0,
+                      transform: 'translate3d(0px, -13.6px, 0px)',
+                      transformStyle: 'preserve-3d',
+                    }}
+                  >
+                    <VoxelBox
+                      toy
+                      w={6.4}
+                      d={4.8}
+                      h={4.4}
+                      z={21.8}
+                      wallColor="#1e293b"
+                      topColor="#0f172a"
+                    />
+                  </div>
+                  <div
+                    style={{
+                      position: 'absolute',
+                      left: 0,
+                      top: 0,
+                      transform: 'translate3d(0px, -15.4px, 0px)',
+                      transformStyle: 'preserve-3d',
+                    }}
+                  >
+                    <VoxelBox
+                      toy
+                      w={5.2}
+                      d={3.8}
+                      h={8.5}
+                      z={13.5}
+                      wallColor="#0f172a"
+                      topColor="#1e293b"
+                    />
+                  </div>
+                </>
+              ) : characterType === 'y' ? (
+                <>
+                  {/* Tóc gọn gàng, cân đối nằm chính giữa đỉnh đầu (bỏ mũ nồi lệch) */}
+                  <VoxelBox
+                    toy
+                    w={16}
+                    d={15}
+                    h={3.4}
+                    z={27.4}
+                    wallColor="#334155"
+                    topColor="#1e293b"
+                    topContent={
+                      <span className="font-display font-black text-[11px] leading-none text-white drop-shadow-[0_1px_1px_rgba(0,0,0,0.65)] select-none">
+                        {initial}
+                      </span>
+                    }
+                  />
+                  {/* Phần tóc gáy mỏng gọn cân đối */}
+                  <div
+                    style={{
+                      position: 'absolute',
+                      left: 0,
+                      top: 0,
+                      transform: 'translate3d(0px, -7.6px, 0px)',
+                      transformStyle: 'preserve-3d',
+                    }}
+                  >
+                    <VoxelBox
+                      toy
+                      w={15.2}
+                      d={2}
+                      h={6.5}
+                      z={21.2}
+                      wallColor="#334155"
+                      topColor="#1e293b"
+                    />
+                  </div>
+                </>
+              ) : (
+                <>
+                  {/* Mũ lưỡi trai cùng tông màu người chơi + chữ cái đầu sắc nét trên đỉnh */}
+                  <VoxelBox
+                    toy
+                    w={16}
+                    d={15}
+                    h={3.2}
+                    z={27.6}
+                    wallColor={capColor}
+                    topColor={capColor}
+                    topContent={
+                      <span className="font-display font-black text-[11px] leading-none text-white drop-shadow-[0_1px_1px_rgba(15,23,42,0.45)] select-none">
+                        {initial}
+                      </span>
+                    }
+                  />
+                  {/* Vành mũ lưỡi trai nhô nhẹ ra phía trước */}
+                  <div
+                    style={{
+                      position: 'absolute',
+                      left: 0,
+                      top: 0,
+                      transform: 'translate3d(0px, 8.8px, 0px)',
+                      transformStyle: 'preserve-3d',
+                    }}
+                  >
+                    <VoxelBox
+                      toy
+                      w={14}
+                      d={5.5}
+                      h={1.5}
+                      z={27.6}
+                      wallColor={capColor}
+                      topColor={capColor}
+                    />
+                  </div>
+                </>
+              )}
+            </div>
         </div>
       </div>
     </div>
@@ -638,11 +1061,12 @@ function WingedDollarGoEffect({ rotX, rotZ }: { rotX: number; rotZ: number }) {
 // Bảng biểu trưng MONOPOLY 3D nổi khối ở trung tâm bàn cờ
 function CenterMonopolyLogo3D() {
   const extrusionLayers = [
-    { z: 7.5, color: '#450a0a' },
-    { z: 9, color: '#7f1d1d' },
-    { z: 10.5, color: '#7f1d1d' },
-    { z: 12, color: '#991b1b' },
-    { z: 13.5, color: '#b91c1c' },
+    { z: 1.4, color: '#94a3b8' },
+    { z: 2.6, color: '#aeb9c7' },
+    { z: 3.8, color: '#cbd5e1' },
+    { z: 5.0, color: '#d7e0ea' },
+    { z: 6.2, color: '#e2e8f0' },
+    { z: 7.4, color: '#eef2f6' },
   ];
 
   return (
@@ -655,51 +1079,82 @@ function CenterMonopolyLogo3D() {
         pointerEvents: 'none',
       }}
     >
-      {/* Bóng đổ của bảng MONOPOLY trên mặt nỉ xanh */}
+      {/* Bóng đổ mềm nhẹ dưới mép dưới-phải dải băng đỏ lên mặt nỉ xanh */}
       <div
         style={{
           position: 'absolute',
-          left: '-212px',
-          top: '-42px',
-          width: '426px',
-          height: '94px',
-          borderRadius: '16px',
-          background: 'rgba(5, 46, 22, 0.5)',
-          filter: 'blur(4px)',
-          transform: 'translateZ(0.5px)',
+          left: '-205px',
+          top: '-38px',
+          width: '416px',
+          height: '88px',
+          borderRadius: '2px',
+          background: 'rgba(5, 45, 22, 0.38)',
+          filter: 'blur(6px)',
+          transform: 'translateZ(0.3px)',
         }}
       />
 
-      {/* Đế bảng đỏ nổi 3D (dày 6px) với khung viền vàng kem cổ điển */}
-      <VoxelBox
-        w={416}
-        d={88}
-        h={6}
-        z={0.6}
-        wallColor="#991b1b"
-        topColor="#dc2626"
-        topContent={
-          <div
-            style={{
-              width: '100%',
-              height: '100%',
-              boxSizing: 'border-box',
-              border: '3.5px solid #fef08a',
-              boxShadow: 'inset 0 0 0 2px rgba(153, 27, 27, 0.85)',
-              background: 'linear-gradient(180deg, #ef4444 0%, #dc2626 55%, #b91c1c 100%)',
-            }}
-          />
-        }
+      {/* Nền bảng đỏ phẳng sát mặt nỉ xanh (không đùn nổi 3D) */}
+      <div
+        style={{
+          position: 'absolute',
+          left: '-208px',
+          top: '-44px',
+          width: '416px',
+          height: '88px',
+          boxSizing: 'border-box',
+          border: '3.5px solid #fef08a',
+          boxShadow: 'inset 0 0 0 2px rgba(153, 27, 27, 0.85)',
+          background: '#dc2626',
+          transform: 'translateZ(0.6px)',
+        }}
       />
 
-      {/* Các lớp đùn chiều cao chữ MONOPOLY dọc trục +Z */}
+      {/* Lớp 3a: Bóng đổ dài có hướng xa (tông đỏ rượu vang thẫm, hướng trên-trái → dưới-phải) */}
+      <span
+        className="monopoly-3d-word"
+        style={{
+          color: 'rgba(60, 0, 0, 0.3)',
+          filter: 'blur(12px)',
+          transform: 'translate(calc(-50% + 8px), calc(-50% + 10px)) translateZ(0.7px)',
+        }}
+      >
+        MONOPOLY
+      </span>
+
+      {/* Lớp 3b: Bóng đổ dài có hướng gần */}
+      <span
+        className="monopoly-3d-word"
+        style={{
+          color: 'rgba(95, 8, 8, 0.55)',
+          filter: 'blur(6px)',
+          transform: 'translate(calc(-50% + 4px), calc(-50% + 5px)) translateZ(0.8px)',
+        }}
+      >
+        MONOPOLY
+      </span>
+
+      {/* Lớp 2: Bóng tiếp xúc sắc nét sát chân khối chữ 3D */}
+      <span
+        className="monopoly-3d-word"
+        style={{
+          color: 'rgba(55, 5, 5, 0.78)',
+          filter: 'blur(1.5px)',
+          transform: 'translate(calc(-50% + 1.5px), calc(-50% + 2px)) translateZ(0.95px)',
+        }}
+      >
+        MONOPOLY
+      </span>
+
+      {/* Lớp 1: Các lớp đùn chiều cao thân chữ 3D chuyển sắc #94A3B8 → #CBD5E1 → #E2E8F0 */}
       {extrusionLayers.map((layer) => (
         <span
           key={layer.z}
           className="monopoly-3d-word"
           style={{
             color: layer.color,
-            WebkitTextStroke: `2.5px ${layer.color}`,
+            WebkitTextStroke: `1.2px ${layer.color}`,
+            paintOrder: 'stroke fill',
             transform: `translate(-50%, -50%) translateZ(${layer.z}px)`,
           }}
         >
@@ -707,33 +1162,33 @@ function CenterMonopolyLogo3D() {
         </span>
       ))}
 
-      {/* Mặt chữ MONOPOLY trắng sắc nét trên đỉnh khối nổi */}
+      {/* Mặt chữ MONOPOLY trắng sáng sắc nét trên đỉnh khối nổi */}
       <span
         className="monopoly-3d-word"
         style={{
           color: '#ffffff',
-          WebkitTextStroke: '1.8px #7f1d1d',
-          textShadow: '0 1px 0 rgba(255, 255, 255, 0.5)',
-          transform: 'translate(-50%, -50%) translateZ(15px)',
+          WebkitTextStroke: '0.8px rgba(148, 163, 184, 0.25)',
+          paintOrder: 'stroke fill',
+          transform: 'translate(-50%, -50%) translateZ(8.8px)',
         }}
       >
         MONOPOLY
       </span>
 
-      {/* Dòng phụ EDITION VIỆT NAM */}
+      {/* Dòng phụ EDITION VIỆT NAM đồng bộ hướng sáng trên-trái → dưới-phải */}
       <div
         style={{
           position: 'absolute',
           left: 0,
           top: '62px',
-          transform: 'translate(-50%, -50%) translateZ(1.8px)',
+          transform: 'translate(-50%, -50%) translateZ(1.2px)',
           fontFamily: 'var(--font-display), "Baloo 2", sans-serif',
           fontSize: '12px',
           fontWeight: 800,
           letterSpacing: '0.32em',
           color: '#fef08a',
           whiteSpace: 'nowrap',
-          textShadow: '0 1.5px 2px rgba(5, 46, 22, 0.7)',
+          textShadow: '1.5px 2px 3px rgba(5, 45, 22, 0.65)',
         }}
       >
         EDITION VIỆT NAM
@@ -788,16 +1243,29 @@ function CardDeck3D({
         }}
       />
 
-      {/* Thân xấp giấy dày 14px với vân sọc ngang nhiều lớp lá bài ở 4 cạnh */}
-      <VoxelBox
-        w={132}
-        d={80}
-        h={14}
-        z={0.6}
-        wallColor="#fffdf7"
-        topColor={bgTint}
-        wallClassName="deck-paper-edges"
-      />
+      {/* Xấp lá bài xếp chồng dày 14px, bo góc và viền đồng bộ với tấm thẻ trên cùng */}
+      {Array.from({ length: 7 }).map((_, idx) => {
+        const layerZ = 1 + idx * 2;
+        const isEdgeBand = idx % 2 === 0;
+        return (
+          <div
+            key={idx}
+            style={{
+              position: 'absolute',
+              left: '-66px',
+              top: '-40px',
+              width: '132px',
+              height: '80px',
+              borderRadius: '8px',
+              backgroundColor: isEdgeBand ? '#fffdf7' : '#e7e2d5',
+              border: `2px solid ${accentColor}`,
+              transform: `translateZ(${layerZ}px)`,
+              boxSizing: 'border-box',
+              pointerEvents: 'none',
+            }}
+          />
+        );
+      })}
 
       {/* Lá bài trên cùng hơi lệch nhẹ 1.2° tạo cảm giác xấp giấy thật */}
       <div
@@ -895,7 +1363,7 @@ function CellLightBeam3D({ position }: { position: number }) {
   );
 }
 
-// Xe ô tô mini 3D đánh dấu chủ sở hữu tại các Bến xe (Ga tàu) — thân xe theo màu chủ đất
+// Mô hình xe buýt / xe khách mini 3D tại các Bến xe — không che tên bến xe trên mặt ô
 function OwnerCar3D({
   bodyColor,
   isMortgaged,
@@ -905,67 +1373,186 @@ function OwnerCar3D({
 }) {
   const body = isMortgaged ? '#94a3b8' : bodyColor;
   const roof = isMortgaged ? '#cbd5e1' : '#f8fafc';
+  const glassGradient =
+    'linear-gradient(135deg, rgba(255,255,255,0.68) 0%, rgba(186,230,253,0.92) 38%, rgba(125,211,252,0.85) 100%)';
+
   const wheels: Array<{ x: number; y: number }> = [
-    { x: -7, y: -6 },
-    { x: 7, y: -6 },
-    { x: -7, y: 6 },
-    { x: 7, y: 6 },
+    { x: -7.5, y: -6.1 },
+    { x: 7.5, y: -6.1 },
+    { x: -7.5, y: 6.1 },
+    { x: 7.5, y: 6.1 },
   ];
+
+  const sideStripe = (
+    <div className="w-full h-full flex items-center">
+      <div className="w-full h-[1.8px] bg-white/75" />
+    </div>
+  );
+
+  const sideWindows = (
+    <div className="w-full h-full flex items-center justify-evenly px-[2px] gap-[1.5px]">
+      {[0, 1, 2].map((wIdx) => (
+        <div
+          key={wIdx}
+          style={{
+            flex: 1,
+            height: '72%',
+            borderRadius: '1px',
+            background: glassGradient,
+            border: '0.5px solid rgba(15, 23, 42, 0.25)',
+          }}
+        />
+      ))}
+    </div>
+  );
 
   return (
     <div
       style={{
         position: 'absolute',
         left: 0,
-        top: '-39px',
+        top: '-41px',
         transformStyle: 'preserve-3d',
       }}
     >
-      <div className="piece-ground-shadow" style={{ width: '30px', height: '17px' }} />
+      {/* Bóng tiếp xúc sát gầm */}
+      <div
+        className="piece-ground-shadow"
+        style={{
+          width: '30px',
+          height: '15px',
+          background: 'rgba(15, 23, 42, 0.34)',
+        }}
+      />
 
-      {/* Bánh xe */}
+      {/* Cản gầm xám đậm */}
+      <VoxelBox
+        toy
+        w={26}
+        d={12}
+        h={1.8}
+        z={1.8}
+        wallColor="#334155"
+        topColor="#475569"
+      />
+
+      {/* 4 bánh xe bo tròn kèm mâm bạc ở giữa */}
       {wheels.map((wh, idx) => (
         <div
           key={idx}
           style={{
             position: 'absolute',
-            left: 0,
-            top: 0,
-            transform: `translate3d(${wh.x}px, ${wh.y}px, 0px)`,
-            transformStyle: 'preserve-3d',
+            left: `${wh.x}px`,
+            top: `${wh.y}px`,
+            width: '6px',
+            height: '6px',
+            marginLeft: '-3px',
+            marginTop: '-3px',
+            borderRadius: '9999px',
+            backgroundColor: '#1e293b',
+            border: '0.6px solid rgba(255, 255, 255, 0.14)',
+            transform: 'translateZ(2.8px) rotateX(90deg)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            boxSizing: 'border-box',
           }}
         >
-          <VoxelBox w={6} d={3} h={5} z={0} wallColor="#1e293b" topColor="#334155" />
+          <span
+            style={{
+              width: '2.4px',
+              height: '2.4px',
+              borderRadius: '9999px',
+              backgroundColor: '#cbd5e1',
+              display: 'block',
+            }}
+          />
         </div>
       ))}
 
-      {/* Thân xe */}
-      <VoxelBox w={24} d={11} h={5} z={2} wallColor={body} topColor={body} />
+      {/* Thân dưới xe có dải sọc ngang + đèn pha vàng phía trước + đèn hậu đỏ phía sau */}
+      <VoxelBox
+        toy
+        w={25}
+        d={11.5}
+        h={5.2}
+        z={3.4}
+        wallColor={body}
+        topColor={body}
+        frontContent={sideStripe}
+        backContent={sideStripe}
+        rightContent={
+          <div className="w-full h-full flex items-center justify-between px-[1.5px]">
+            <span className="w-[2.4px] h-[2.4px] rounded-[1px] bg-amber-300 shadow-[0_0_2px_rgba(253,224,71,0.85)]" />
+            <span className="w-[2.4px] h-[2.4px] rounded-[1px] bg-amber-300 shadow-[0_0_2px_rgba(253,224,71,0.85)]" />
+          </div>
+        }
+        leftContent={
+          <div className="w-full h-full flex items-center justify-between px-[1.5px]">
+            <span className="w-[2.4px] h-[2.2px] rounded-[1px] bg-red-500" />
+            <span className="w-[2.4px] h-[2.2px] rounded-[1px] bg-red-500" />
+          </div>
+        }
+      />
 
-      {/* Cabin kính + nóc xe */}
+      {/* Khoang kính tầng trên có phản chiếu sáng chéo + nóc sáng */}
+      <VoxelBox
+        toy
+        w={24}
+        d={11}
+        h={4.6}
+        z={8.6}
+        wallColor={body}
+        topColor={roof}
+        frontContent={sideWindows}
+        backContent={sideWindows}
+        rightContent={
+          <div
+            style={{
+              width: '82%',
+              height: '72%',
+              margin: 'auto',
+              marginTop: '14%',
+              borderRadius: '1px',
+              background: glassGradient,
+              border: '0.5px solid rgba(15, 23, 42, 0.25)',
+            }}
+          />
+        }
+        leftContent={
+          <div
+            style={{
+              width: '76%',
+              height: '66%',
+              margin: 'auto',
+              marginTop: '16%',
+              borderRadius: '1px',
+              background: glassGradient,
+              border: '0.5px solid rgba(15, 23, 42, 0.25)',
+            }}
+          />
+        }
+      />
+
+      {/* Khối máy lạnh / giá nóc trên mái xe */}
       <div
         style={{
           position: 'absolute',
           left: 0,
           top: 0,
-          transform: 'translate3d(-2px, 0px, 0px)',
+          transform: 'translate3d(-1px, 0px, 0px)',
           transformStyle: 'preserve-3d',
         }}
       >
-        <VoxelBox w={12} d={9} h={5} z={7} wallColor="#bae6fd" topColor={roof} />
-      </div>
-
-      {/* Đèn pha */}
-      <div
-        style={{
-          position: 'absolute',
-          left: 0,
-          top: 0,
-          transform: 'translate3d(11px, 0px, 0px)',
-          transformStyle: 'preserve-3d',
-        }}
-      >
-        <VoxelBox w={2} d={8} h={2} z={4} wallColor="#fef08a" topColor="#fde047" />
+        <VoxelBox
+          toy
+          w={9}
+          d={6}
+          h={2}
+          z={13.2}
+          wallColor="#e2e8f0"
+          topColor="#f8fafc"
+        />
       </div>
     </div>
   );
@@ -1628,6 +2215,11 @@ export const Board3DPiecesLayer: React.FC<Board3DPiecesLayerProps> = ({
           player.id !== currentPlayerId &&
           !player.isBankrupt;
 
+        const charType: CharacterType =
+          player.characterType === 'female' || player.characterType === 'y'
+            ? player.characterType
+            : 'male';
+
         return (
           <PlayerCharacter3D
             key={player.id}
@@ -1637,6 +2229,7 @@ export const Board3DPiecesLayer: React.FC<Board3DPiecesLayerProps> = ({
             capColor={palette.cap}
             initial={initial}
             username={player.user?.username}
+            characterType={charType}
             isCurrentTurn={player.id === currentTurnId}
             isBankrupt={!!player.isBankrupt}
             hopTick={hopTicks[player.id] || 0}

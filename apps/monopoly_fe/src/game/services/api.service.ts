@@ -1,4 +1,5 @@
 import { BOARD_CELLS } from '../constants/board.constant';
+import type { CharacterType } from './socket.service';
 
 const API_URL = (
   process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000'
@@ -366,13 +367,17 @@ export const apiService = {
     }
   },
 
-  async joinRoom(roomId?: string, role: string = 'PLAYER') {
+  async joinRoom(
+    roomId?: string,
+    role: string = 'PLAYER',
+    characterType?: CharacterType,
+  ) {
     const res = await fetchWithRetry(
       `${API_URL}/game/join`,
       {
         method: 'POST',
         headers: authHeaders(),
-        body: JSON.stringify({ roomId, role }),
+        body: JSON.stringify({ roomId, role, characterType }),
       },
       { retries: 2 },
     );

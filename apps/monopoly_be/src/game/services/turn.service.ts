@@ -13,22 +13,65 @@ import {
   GameCard,
 } from '../constants/board.constant';
 
+export const TURN_TRANSITION_DELAY_MS = 1000;
+
 @Injectable()
 export class TurnService {
+  private readonly turnLockUntil = new Map<string, number>();
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly engine: GameEngineService,
     private readonly ledger: TransactionLedgerService,
   ) {}
 
+  setTurnTransitionLock(
+    gameSessionId: string,
+    delayMs: number = TURN_TRANSITION_DELAY_MS,
+  ) {
+    if (delayMs <= 0) return;
+    this.turnLockUntil.set(gameSessionId, Date.now() + delayMs);
+  }
+
+  clearTurnTransitionLock(gameSessionId: string) {
+    this.turnLockUntil.delete(gameSessionId);
+  }
+
+  getRemainingTurnLockMs(gameSessionId: string): number {
+    const until = this.turnLockUntil.get(gameSessionId);
+    if (!until) return 0;
+    const remaining = until - Date.now();
+    if (remaining <= 0) {
+      this.turnLockUntil.delete(gameSessionId);
+      return 0;
+    }
+    return remaining;
+  }
+
   async rollAndMove(
     gameSessionId: string,
     playerId: string,
     activeTalismans: readonly TalismanStamp[] = [],
   ) {
+    if (this.getRemainingTurnLockMs(gameSessionId) > 0) {
+      throw new Error('Đang chuyển lượt, vui lòng chờ giây lát...');
+    }
+
     const auditEntries: Prisma.TransactionCreateManyInput[] = [];
 
     const result = await this.prisma.$transaction(async (tx) => {
+      const session = tx.gameSession?.findUnique
+        ? await tx.gameSession.findUnique({
+            where: { id: gameSessionId },
+            select: { status: true },
+          })
+        : null;
+      if (session && session.status === 'WAITING') {
+        throw new Error(
+          'Trận đấu chưa bắt đầu — hãy chờ tất cả người chơi bấm Sẵn sàng!',
+        );
+      }
+
       const player = await tx.player.findUnique({ where: { id: playerId } });
 
       if (!player || player.gameSessionId !== gameSessionId) {
@@ -246,6 +289,14 @@ export class TurnService {
       }
 
       let needsAction = false;
+      const isPropertyOrSpecialLand =
+        !forceStayInJail && !rolledDoubleToGetOutOfJail;
+      const isOwnableTile = [
+        CellType.PROPERTY,
+        CellType.RAILROAD,
+        CellType.UTILITY,
+      ].includes(landedCell.type);
+
       if (rentPaid > 0 && propertyOwnerId !== null) {
         state = 'WAITING_PAY';
         pendingActionData = JSON.stringify({
@@ -257,18 +308,60 @@ export class TurnService {
         });
         needsAction = true;
       } else if (
+        isPropertyOrSpecialLand &&
         propertyOwnerId === null &&
         landedCell.price &&
         landedCell.price > 0 &&
-        [CellType.PROPERTY, CellType.RAILROAD, CellType.UTILITY].includes(
-          landedCell.type,
-        )
+        isOwnableTile
       ) {
         state = 'WAITING_BUY';
         pendingActionData = JSON.stringify({
           type: 'BUY_PROPERTY',
           position: newPosition,
           price: landedCell.price,
+          nextTurnId,
+        });
+        needsAction = true;
+      } else if (
+        isPropertyOrSpecialLand &&
+        propertyOwnerId === player.id &&
+        isOwnableTile
+      ) {
+        // Giữ lượt để người chơi xác nhận Xây nhà / Chuộc đất / Tiếp tục, tránh chuyển lượt sớm
+        state = 'WAITING_UPGRADE';
+        pendingActionData = JSON.stringify({
+          type: 'UPGRADE_PROPERTY',
+          position: newPosition,
+          nextTurnId,
+        });
+        needsAction = true;
+      } else if (
+        isPropertyOrSpecialLand &&
+        propertyOwnerId !== null &&
+        propertyOwnerId !== player.id &&
+        rentPaid === 0 &&
+        utilityMultiplier === null &&
+        isOwnableTile
+      ) {
+        // Ô đất đối thủ đang thế chấp (miễn tô) — giữ lượt đến khi người chơi đóng modal
+        state = 'WAITING_MORTGAGED_ACK';
+        pendingActionData = JSON.stringify({
+          type: 'MORTGAGED_ACK',
+          position: newPosition,
+          nextTurnId,
+        });
+        needsAction = true;
+      } else if (
+        isPropertyOrSpecialLand &&
+        (landedCell.type === CellType.INCOME_TAX ||
+          landedCell.type === CellType.LUXURY_TAX)
+      ) {
+        // Ô Thuế — giữ lượt đến khi người chơi xác nhận popup nộp thuế
+        state = 'WAITING_TAX_ACK';
+        pendingActionData = JSON.stringify({
+          type: 'TAX_ACK',
+          position: newPosition,
+          amount: landedCell.price || 0,
           nextTurnId,
         });
         needsAction = true;
@@ -317,6 +410,9 @@ export class TurnService {
             pendingActionData: null,
           },
         });
+        if (nextTurnId !== player.id) {
+          this.setTurnTransitionLock(gameSessionId, TURN_TRANSITION_DELAY_MS);
+        }
       }
 
       const triggeredTalismans =
@@ -402,7 +498,25 @@ export class TurnService {
     });
   }
 
-  async endTurn(gameSessionId: string, nextTurnId: string) {
+  async endTurn(
+    gameSessionId: string,
+    nextTurnId: string,
+    requesterPlayerId?: string,
+  ): Promise<{ changed: boolean; transitionDelayMs: number }> {
+    const boardState = this.prisma.boardState?.findUnique
+      ? await this.prisma.boardState.findUnique({
+          where: { gameSessionId },
+        })
+      : null;
+
+    if (
+      requesterPlayerId &&
+      boardState?.currentTurnId &&
+      boardState.currentTurnId !== requesterPlayerId
+    ) {
+      return { changed: false, transitionDelayMs: 0 };
+    }
+
     await this.prisma.boardState.update({
       where: { gameSessionId },
       data: {
@@ -411,5 +525,14 @@ export class TurnService {
         pendingActionData: null,
       },
     });
+
+    const isSwitchingPlayer =
+      !boardState?.currentTurnId || boardState.currentTurnId !== nextTurnId;
+    const transitionDelayMs = isSwitchingPlayer ? TURN_TRANSITION_DELAY_MS : 0;
+    if (transitionDelayMs > 0) {
+      this.setTurnTransitionLock(gameSessionId, transitionDelayMs);
+    }
+
+    return { changed: true, transitionDelayMs };
   }
 }

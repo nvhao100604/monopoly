@@ -45,6 +45,7 @@ model Player {
   isBankrupt       Boolean  @default(false)
   role             String   @default("PLAYER") // "PLAYER" or "SPECTATOR"
   characterType    String   @default("male")   // "male", "female", "y"
+  isReady          Boolean  @default(false)    // Đã bấm Sẵn sàng trước khi bắt đầu ván
   jailTurns        Int      @default(0)
   doublesCount     Int      @default(0)
   rollCount        Int      @default(0)

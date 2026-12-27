@@ -271,7 +271,9 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
       return { status: 'success', event: 'ROLL_DICE' };
     } catch (error: unknown) {
-      return { status: 'error', message: getErrorMessage(error) };
+      const msg = getErrorMessage(error);
+      client.emit('ROLL_ERROR', msg);
+      return { status: 'error', message: msg };
     }
   }
 
@@ -407,12 +409,49 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
     try {
       const { gameSessionId } = payload;
       await this.roomService.resetGame(gameSessionId);
+      this.turnService.clearTurnTransitionLock(gameSessionId);
       this.chatService.clearRoom(gameSessionId);
       this.interactionService.clearRoom(gameSessionId);
 
       this.server.to(gameSessionId).emit('GAME_RESET');
 
       return { status: 'success', event: 'RESET_GAME' };
+    } catch (error: unknown) {
+      return { status: 'error', message: getErrorMessage(error) };
+    }
+  }
+
+  @SubscribeMessage('TOGGLE_READY')
+  async handleToggleReady(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() payload: { gameSessionId: string; playerId: string },
+  ) {
+    try {
+      const { gameSessionId, playerId } = payload;
+      const result = await this.roomService.togglePlayerReady(
+        gameSessionId,
+        playerId,
+      );
+
+      if (result.gameStarted) {
+        const startDelayMs = 1200;
+        this.turnService.setTurnTransitionLock(gameSessionId, startDelayMs);
+        this.server.to(gameSessionId).emit('GAME_STARTED', {
+          gameStatus: 'PLAYING',
+          players: result.players,
+          currentTurnId: result.currentTurnId,
+          transitionDelayMs: startDelayMs,
+        });
+      } else {
+        this.server.to(gameSessionId).emit('PLAYER_READY_UPDATED', {
+          playerId: result.playerId,
+          isReady: result.isReady,
+          readyCount: result.readyCount,
+          totalPlayers: result.totalPlayers,
+        });
+      }
+
+      return { status: 'success', event: 'TOGGLE_READY', ...result };
     } catch (error: unknown) {
       return { status: 'error', message: getErrorMessage(error) };
     }
@@ -508,7 +547,11 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
   private emitTurnEnded(
     gameSessionId: string,
-    payload: { nextTurnId: string | null; skippedOfflinePlayerId?: string },
+    payload: {
+      nextTurnId: string | null;
+      skippedOfflinePlayerId?: string;
+      transitionDelayMs?: number;
+    },
   ) {
     const talismansCleared = this.interactionService.advanceTurn(
       gameSessionId,
@@ -523,12 +566,28 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
   @SubscribeMessage('END_TURN')
   async handleEndTurn(
     @ConnectedSocket() client: Socket,
-    @MessageBody() payload: { gameSessionId: string; nextTurnId: string },
+    @MessageBody()
+    payload: { gameSessionId: string; nextTurnId: string; playerId?: string },
   ) {
     try {
       const { gameSessionId, nextTurnId } = payload;
-      await this.turnService.endTurn(gameSessionId, nextTurnId);
-      this.emitTurnEnded(gameSessionId, { nextTurnId });
+      const bound = this.socketPlayers.get(client.id);
+      const requesterPlayerId =
+        bound?.gameSessionId === gameSessionId
+          ? bound.playerId
+          : payload.playerId;
+
+      const res = await this.turnService.endTurn(
+        gameSessionId,
+        nextTurnId,
+        requesterPlayerId,
+      );
+      if (res.changed) {
+        this.emitTurnEnded(gameSessionId, {
+          nextTurnId,
+          transitionDelayMs: res.transitionDelayMs,
+        });
+      }
       return { status: 'success', event: 'END_TURN' };
     } catch (error: unknown) {
       return { status: 'error', message: getErrorMessage(error) };

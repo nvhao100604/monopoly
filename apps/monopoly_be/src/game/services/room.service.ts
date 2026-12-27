@@ -28,6 +28,15 @@ export function normalizeCharacterType(value?: string | null): CharacterType {
   return 'male';
 }
 
+export function shuffleTurnOrder<T>(items: readonly T[]): T[] {
+  const result = [...items];
+  for (let i = result.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [result[i], result[j]] = [result[j], result[i]];
+  }
+  return result;
+}
+
 export const OFFLINE_TURN_SKIP_MS = 60_000;
 export const OFFLINE_AUTO_KICK_MS = 10 * 60 * 1000;
 
@@ -150,36 +159,40 @@ export class RoomService {
             turnOrder: role === 'PLAYER' ? existingPlayersCount + 1 : 999,
             role: role,
             characterType: normalizedChar,
+            isReady: false,
           },
         });
 
-        if (role === 'PLAYER' && existingPlayersCount === 0) {
-          await tx.boardState.update({
-            where: { gameSessionId: session.id },
-            data: { currentTurnId: player.id },
-          });
-        } else if (role === 'PLAYER' && boardState.currentTurnId) {
-          const currentTurnHolder = await tx.player.findUnique({
-            where: { id: boardState.currentTurnId },
-          });
-          const hasAnyRoll =
-            (await tx.player.count({
-              where: { gameSessionId: session.id, rollCount: { gt: 0 } },
-            })) > 0;
-          if (
-            (!currentTurnHolder ||
-              currentTurnHolder.connectionStatus === 'OFFLINE' ||
-              currentTurnHolder.isBankrupt) &&
-            !hasAnyRoll
-          ) {
+        // Chỉ tự gán currentTurnId khi phòng đã ở trạng thái PLAYING; khi WAITING phải chờ tất cả bấm Sẵn sàng & trộn lượt
+        if (session.status === 'PLAYING') {
+          if (role === 'PLAYER' && existingPlayersCount === 0) {
             await tx.boardState.update({
               where: { gameSessionId: session.id },
-              data: {
-                currentTurnId: player.id,
-                state: 'WAITING_ROLL',
-                pendingActionData: null,
-              },
+              data: { currentTurnId: player.id },
             });
+          } else if (role === 'PLAYER' && boardState.currentTurnId) {
+            const currentTurnHolder = await tx.player.findUnique({
+              where: { id: boardState.currentTurnId },
+            });
+            const hasAnyRoll =
+              (await tx.player.count({
+                where: { gameSessionId: session.id, rollCount: { gt: 0 } },
+              })) > 0;
+            if (
+              (!currentTurnHolder ||
+                currentTurnHolder.connectionStatus === 'OFFLINE' ||
+                currentTurnHolder.isBankrupt) &&
+              !hasAnyRoll
+            ) {
+              await tx.boardState.update({
+                where: { gameSessionId: session.id },
+                data: {
+                  currentTurnId: player.id,
+                  state: 'WAITING_ROLL',
+                  pendingActionData: null,
+                },
+              });
+            }
           }
         }
       } else if (characterType) {
@@ -239,6 +252,107 @@ export class RoomService {
       playerId: updated.id,
       characterType: normalizeCharacterType(updated.characterType),
     };
+  }
+
+  /**
+   * Đảo trạng thái Sẵn sàng (isReady) trước khi trận bắt đầu.
+   * Khi phòng có >= 2 người chơi (role === 'PLAYER') và 100% đều Sẵn sàng:
+   * trộn ngẫu nhiên thứ tự lượt (turnOrder = 1..N), chuyển GameSession sang PLAYING và gán lượt đầu cho người số 1.
+   */
+  async togglePlayerReady(gameSessionId: string, playerId: string) {
+    return this.prisma.$transaction(async (tx: PrismaTx) => {
+      const session = await tx.gameSession.findUnique({
+        where: { id: gameSessionId },
+      });
+      if (!session) {
+        throw new NotFoundException('Phòng không tồn tại');
+      }
+      if (session.status !== 'WAITING') {
+        throw new Error(
+          'Trận đấu đã bắt đầu, không thể đổi trạng thái Sẵn sàng',
+        );
+      }
+
+      const player = await tx.player.findUnique({
+        where: { id: playerId },
+      });
+      if (
+        !player ||
+        player.gameSessionId !== gameSessionId ||
+        player.role !== 'PLAYER' ||
+        player.isBankrupt
+      ) {
+        throw new NotFoundException('Người chơi không hợp lệ trong phòng này');
+      }
+
+      const nextReady = !player.isReady;
+      await tx.player.update({
+        where: { id: playerId },
+        data: { isReady: nextReady },
+      });
+
+      const activePlayers = await tx.player.findMany({
+        where: { gameSessionId, role: 'PLAYER', isBankrupt: false },
+        orderBy: { turnOrder: 'asc' },
+      });
+
+      const readyCount = activePlayers.filter((p) =>
+        p.id === playerId ? nextReady : Boolean(p.isReady),
+      ).length;
+      const totalPlayers = activePlayers.length;
+
+      if (totalPlayers >= 2 && readyCount === totalPlayers) {
+        const shuffled = shuffleTurnOrder(activePlayers);
+        for (let i = 0; i < shuffled.length; i++) {
+          await tx.player.update({
+            where: { id: shuffled[i].id },
+            data: { turnOrder: i + 1 },
+          });
+        }
+
+        const firstTurnId = shuffled[0].id;
+
+        await tx.gameSession.update({
+          where: { id: gameSessionId },
+          data: { status: 'PLAYING' },
+        });
+        await tx.boardState.update({
+          where: { gameSessionId },
+          data: {
+            currentTurnId: firstTurnId,
+            state: 'WAITING_ROLL',
+            pendingActionData: null,
+          },
+        });
+
+        const updatedPlayers = await tx.player.findMany({
+          where: { gameSessionId },
+          include: {
+            properties: true,
+            user: { select: { username: true } },
+          },
+          orderBy: { turnOrder: 'asc' },
+        });
+
+        return {
+          gameStarted: true as const,
+          gameStatus: 'PLAYING' as const,
+          players: updatedPlayers,
+          currentTurnId: firstTurnId,
+          readyCount,
+          totalPlayers,
+        };
+      }
+
+      return {
+        gameStarted: false as const,
+        gameStatus: 'WAITING' as const,
+        playerId,
+        isReady: nextReady,
+        readyCount,
+        totalPlayers,
+      };
+    });
   }
 
   /**
@@ -336,16 +450,25 @@ export class RoomService {
     const boardState = await this.prisma.boardState.findUnique({
       where: { gameSessionId },
     });
+    const session = await this.prisma.gameSession.findUnique({
+      where: { id: gameSessionId },
+      select: { status: true },
+    });
 
     return {
       players,
       currentTurnId: boardState?.currentTurnId || null,
+      gameStatus: session?.status ?? 'WAITING',
     };
   }
 
   async getGameState(gameSessionId: string) {
     const boardState = await this.prisma.boardState.findUnique({
       where: { gameSessionId },
+    });
+    const session = await this.prisma.gameSession.findUnique({
+      where: { id: gameSessionId },
+      select: { status: true },
     });
     const players = await this.prisma.player.findMany({
       where: { gameSessionId },
@@ -363,7 +486,12 @@ export class RoomService {
       });
     }
 
-    return { boardState, players, matchHistory };
+    return {
+      boardState,
+      players,
+      matchHistory,
+      gameStatus: session?.status ?? 'WAITING',
+    };
   }
 
   async deleteRoom(gameSessionId: string) {
@@ -384,18 +512,31 @@ export class RoomService {
 
       await tx.player.updateMany({
         where: { gameSessionId },
-        data: { position: 0, balance: 1500, rollCount: 0 },
+        data: {
+          position: 0,
+          balance: 1500,
+          rollCount: 0,
+          jailTurns: 0,
+          doublesCount: 0,
+          isBankrupt: false,
+          isReady: false,
+        },
       });
 
-      const firstPlayer = await tx.player.findFirst({
-        where: { gameSessionId, turnOrder: 1 },
+      await tx.gameSession.update({
+        where: { id: gameSessionId },
+        data: { status: 'WAITING' },
       });
-      if (firstPlayer) {
-        await tx.boardState.update({
-          where: { gameSessionId },
-          data: { currentTurnId: firstPlayer.id },
-        });
-      }
+
+      await tx.boardState.update({
+        where: { gameSessionId },
+        data: {
+          currentTurnId: null,
+          state: 'WAITING_ROLL',
+          pendingActionData: null,
+          endGameVotes: [],
+        },
+      });
     });
   }
 

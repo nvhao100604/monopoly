@@ -512,4 +512,95 @@ describe('RoomService', () => {
       nowSpy.mockRestore();
     });
   });
+
+  describe('togglePlayerReady — sẵn sàng & trộn lượt ngẫu nhiên trước khi vào trận', () => {
+    it('khi chỉ có 1 người chơi bấm Sẵn sàng, phòng vẫn giữ WAITING và chưa bắt đầu', async () => {
+      prisma.gameSession.findUnique.mockResolvedValue({
+        id: 'room-1',
+        status: 'WAITING',
+      });
+      prisma.player.findUnique.mockResolvedValue({
+        id: 'p1',
+        gameSessionId: 'room-1',
+        role: 'PLAYER',
+        isBankrupt: false,
+        isReady: false,
+      });
+      prisma.player.update.mockResolvedValue({ id: 'p1', isReady: true });
+      prisma.player.findMany.mockResolvedValue([
+        { id: 'p1', isReady: true, turnOrder: 1 },
+      ]);
+
+      const res = await service.togglePlayerReady('room-1', 'p1');
+
+      expect(res).toEqual({
+        gameStarted: false,
+        gameStatus: 'WAITING',
+        playerId: 'p1',
+        isReady: true,
+        readyCount: 1,
+        totalPlayers: 1,
+      });
+      expect(prisma.gameSession.update).not.toHaveBeenCalled();
+    });
+
+    it('khi >= 2 người chơi và tất cả đã Sẵn sàng, trộn turnOrder 1..N, chuyển PLAYING và gán lượt đầu', async () => {
+      prisma.gameSession.findUnique.mockResolvedValue({
+        id: 'room-1',
+        status: 'WAITING',
+      });
+      prisma.player.findUnique.mockResolvedValue({
+        id: 'p2',
+        gameSessionId: 'room-1',
+        role: 'PLAYER',
+        isBankrupt: false,
+        isReady: false,
+      });
+      prisma.player.update.mockResolvedValue({});
+      prisma.player.findMany
+        .mockResolvedValueOnce([
+          { id: 'p1', isReady: true, turnOrder: 1 },
+          { id: 'p2', isReady: true, turnOrder: 2 },
+        ])
+        .mockResolvedValueOnce([
+          {
+            id: 'p2',
+            isReady: true,
+            turnOrder: 1,
+            user: { username: 'bob' },
+            properties: [],
+          },
+          {
+            id: 'p1',
+            isReady: true,
+            turnOrder: 2,
+            user: { username: 'alice' },
+            properties: [],
+          },
+        ]);
+      prisma.gameSession.update.mockResolvedValue({
+        id: 'room-1',
+        status: 'PLAYING',
+      });
+      prisma.boardState.update.mockResolvedValue({});
+
+      const res = await service.togglePlayerReady('room-1', 'p2');
+
+      expect(res.gameStarted).toBe(true);
+      expect(res.gameStatus).toBe('PLAYING');
+      expect(['p1', 'p2']).toContain(res.currentTurnId);
+      expect(prisma.gameSession.update).toHaveBeenCalledWith({
+        where: { id: 'room-1' },
+        data: { status: 'PLAYING' },
+      });
+      expect(prisma.boardState.update).toHaveBeenCalledWith({
+        where: { gameSessionId: 'room-1' },
+        data: {
+          currentTurnId: res.currentTurnId,
+          state: 'WAITING_ROLL',
+          pendingActionData: null,
+        },
+      });
+    });
+  });
 });

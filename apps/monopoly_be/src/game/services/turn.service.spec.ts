@@ -209,7 +209,7 @@ describe('TurnService', () => {
   });
 
   describe('rollAndMove — đáp vào ô đất đang thế chấp của đối thủ', () => {
-    it('trả rentPaid=0, needsUtilityRoll=false và chuyển thẳng boardState sang WAITING_ROLL với nextTurnId', async () => {
+    it('trả rentPaid=0, needsUtilityRoll=false và giữ lượt ở WAITING_MORTGAGED_ACK chờ người chơi đóng modal', async () => {
       engine.rollDice.mockReturnValue({
         dice1: 1,
         dice2: 2,
@@ -255,9 +255,12 @@ describe('TurnService', () => {
       expect(tx.boardState.update).toHaveBeenCalledWith({
         where: { gameSessionId },
         data: {
-          currentTurnId: 'player-2',
-          state: 'WAITING_ROLL',
-          pendingActionData: null,
+          state: 'WAITING_MORTGAGED_ACK',
+          pendingActionData: JSON.stringify({
+            type: 'MORTGAGED_ACK',
+            position: 3,
+            nextTurnId: 'player-2',
+          }),
         },
       });
     });
@@ -383,6 +386,78 @@ describe('TurnService', () => {
           pendingActionData: null,
         },
       });
+    });
+  });
+
+  describe('rollAndMove & endTurn — khóa chuyển lượt khi đang chờ xây nhà / thuế / delay chuyển lượt', () => {
+    it('giữ nguyên lượt ở WAITING_UPGRADE khi đáp vào ô đất của chính mình (chưa chuyển sang người khác)', async () => {
+      engine.rollDice.mockReturnValue({
+        dice1: 1,
+        dice2: 2,
+        total: 3,
+        isDouble: false,
+      });
+      tx.player.findUnique.mockResolvedValue({
+        id: playerId,
+        gameSessionId,
+        position: 0,
+        balance: 1000,
+        jailTurns: 0,
+        doublesCount: 0,
+        rollCount: 2,
+      });
+      tx.boardState.findUnique.mockResolvedValue({
+        gameSessionId,
+        currentTurnId: playerId,
+        state: 'WAITING_ROLL',
+      });
+      tx.property.findUnique.mockResolvedValue({
+        id: 'prop-3',
+        ownerId: playerId,
+        isMortgaged: false,
+        mortgagedAtRoll: null,
+        houses: 0,
+        hotels: 0,
+      });
+
+      await service.rollAndMove(gameSessionId, playerId);
+
+      expect(tx.boardState.update).toHaveBeenCalledWith({
+        where: { gameSessionId },
+        data: {
+          state: 'WAITING_UPGRADE',
+          pendingActionData: JSON.stringify({
+            type: 'UPGRADE_PROPERTY',
+            position: 3,
+            nextTurnId: 'player-2',
+          }),
+        },
+      });
+    });
+
+    it('chặn rollAndMove khi đang trong cửa sổ delay chuyển lượt', async () => {
+      service.setTurnTransitionLock(gameSessionId, 1000);
+
+      await expect(
+        service.rollAndMove(gameSessionId, playerId),
+      ).rejects.toThrow('Đang chuyển lượt, vui lòng chờ giây lát...');
+
+      service.clearTurnTransitionLock(gameSessionId);
+    });
+
+    it('chặn rollAndMove khi phòng đang ở trạng thái WAITING (chưa sẵn sàng)', async () => {
+      const txWithSession = tx as unknown as {
+        gameSession?: { findUnique: jest.Mock };
+      };
+      txWithSession.gameSession = {
+        findUnique: jest.fn().mockResolvedValue({ status: 'WAITING' }),
+      };
+
+      await expect(
+        service.rollAndMove(gameSessionId, playerId),
+      ).rejects.toThrow('Trận đấu chưa bắt đầu');
+
+      delete txWithSession.gameSession;
     });
   });
 });

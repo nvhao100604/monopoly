@@ -3,12 +3,14 @@ import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { apiService, ApiRequestError } from '@/game/services/api.service';
 import { broadcastTabEvent, subscribeTabEvents } from '@/game/utils/tabSync';
+import { useViewportMode } from '@/game/hooks/useViewportMode';
 import { Dices, Send, CheckCircle2, ArrowLeft, RotateCw } from 'lucide-react';
 
 type AuthStep = 'email' | 'otp';
 
 export default function AuthPage() {
   const router = useRouter();
+  const { isMobileLandscape, isTouch } = useViewportMode();
   const [authStep, setAuthStep] = useState<AuthStep>('email');
 
   const [email, setEmail] = useState('');
@@ -96,35 +98,73 @@ export default function AuthPage() {
   };
 
   return (
-    <main className="h-dvh w-screen overflow-hidden bg-gradient-to-br from-sky-400 via-blue-500 to-indigo-600 flex items-center justify-center p-4">
-      <div className="bg-white/95 text-slate-900 p-8 rounded-3xl shadow-[0_20px_50px_rgba(0,0,0,0.2)] max-w-sm w-full border-4 border-white/60 backdrop-blur-md relative overflow-hidden">
+    <main
+      className="h-dvh w-screen overflow-y-auto custom-scrollbar bg-gradient-to-br from-sky-400 via-blue-500 to-indigo-600 flex"
+      style={{
+        paddingTop: 'max(12px, var(--safe-top))',
+        paddingBottom: 'max(12px, var(--safe-bottom))',
+        paddingLeft: 'max(16px, var(--safe-left))',
+        paddingRight: 'max(16px, var(--safe-right))',
+      }}
+    >
+      <div
+        className={`m-auto bg-white/95 text-slate-900 shadow-[0_20px_50px_rgba(0,0,0,0.2)] w-full border-4 border-white/60 backdrop-blur-md relative overflow-hidden ${
+          isMobileLandscape
+            ? 'max-w-md p-4 rounded-2xl'
+            : 'max-w-sm p-6 sm:p-8 rounded-3xl'
+        }`}
+      >
         {/* Cartoonish background glow accent */}
         <div className="absolute -top-20 -right-20 w-40 h-40 bg-emerald-400/20 rounded-full blur-3xl pointer-events-none" />
         <div className="absolute -bottom-20 -left-20 w-40 h-40 bg-amber-400/20 rounded-full blur-3xl pointer-events-none" />
 
         {/* Logo Header */}
-        <div className="text-center mb-8 relative z-10">
-          <div className="w-16 h-16 mx-auto mb-3 bg-gradient-to-tr from-emerald-500 via-emerald-400 to-amber-400 rounded-2xl flex items-center justify-center shadow-lg shadow-emerald-500/30 border-2 border-white">
-            <Dices className="w-8 h-8 text-white drop-shadow-md" />
+        <div
+          className={`relative z-10 ${
+            isMobileLandscape
+              ? 'flex items-center gap-3 mb-3'
+              : 'text-center mb-6 sm:mb-8'
+          }`}
+        >
+          <div
+            className={`bg-gradient-to-tr from-emerald-500 via-emerald-400 to-amber-400 rounded-2xl flex items-center justify-center shadow-lg shadow-emerald-500/30 border-2 border-white shrink-0 ${
+              isMobileLandscape ? 'w-11 h-11' : 'w-16 h-16 mx-auto mb-3'
+            }`}
+          >
+            <Dices
+              className={`${
+                isMobileLandscape ? 'w-6 h-6' : 'w-8 h-8'
+              } text-white drop-shadow-md`}
+            />
           </div>
-          <h1 className="text-3xl font-display font-black text-slate-900 tracking-wide uppercase drop-shadow-sm">
-            Monopoly
-          </h1>
-          <p className="text-slate-500 text-xs mt-1 font-bold tracking-wider uppercase">
-            Đăng nhập chơi Realtime
-          </p>
+          <div>
+            <h1
+              className={`${
+                isMobileLandscape ? 'text-xl' : 'text-3xl'
+              } font-display font-black text-slate-900 tracking-wide uppercase drop-shadow-sm leading-tight`}
+            >
+              Monopoly
+            </h1>
+            <p className="text-slate-500 text-xs mt-0.5 font-bold tracking-wider uppercase">
+              Đăng nhập chơi Realtime
+            </p>
+          </div>
         </div>
 
         {error && (
-          <div className="bg-red-100 border-2 border-red-400 text-red-700 text-sm px-4 py-3 rounded-2xl mb-5 font-bold animate-shake">
+          <div
+            className={`bg-red-100 border-2 border-red-400 text-red-700 text-sm rounded-2xl font-bold animate-shake ${
+              isMobileLandscape ? 'px-3 py-2 mb-3 text-xs' : 'px-4 py-3 mb-5'
+            }`}
+          >
             {error}
           </div>
         )}
 
         {authStep === 'email' ? (
-          <div className="space-y-4 relative z-10">
+          <div className={`${isMobileLandscape ? 'space-y-2.5' : 'space-y-4'} relative z-10`}>
             <div>
-              <label className="text-slate-600 text-xs font-extrabold mb-2 block uppercase tracking-widest">
+              <label className="text-slate-600 text-xs font-extrabold mb-1.5 block uppercase tracking-widest">
                 Email của bạn
               </label>
               <input
@@ -134,15 +174,19 @@ export default function AuthPage() {
                 onChange={(e) => setEmail(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && handleSendOtp()}
                 placeholder="ten@example.com"
-                className="w-full bg-sky-50/80 border-2 border-sky-200 rounded-2xl px-4 py-3.5 text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 transition-all placeholder:text-slate-400 font-medium"
-                autoFocus
+                className={`w-full bg-sky-50/80 border-2 border-sky-200 rounded-2xl px-4 text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 transition-all placeholder:text-slate-400 font-medium ${
+                  isMobileLandscape ? 'py-2.5' : 'py-3.5'
+                }`}
+                autoFocus={!isTouch}
               />
             </div>
             <button
               id="send-otp-btn"
               onClick={handleSendOtp}
               disabled={loading}
-              className="btn-3d-base btn-3d-emerald w-full py-4 text-base gap-2"
+              className={`btn-3d-base btn-3d-emerald w-full gap-2 ${
+                isMobileLandscape ? 'py-2.5 text-sm' : 'py-4 text-base'
+              }`}
             >
               <Send className="w-4 h-4" />
               {loading ? 'ĐANG GỬI...' : 'GỬI MÃ OTP'}
@@ -152,32 +196,39 @@ export default function AuthPage() {
             </p>
           </div>
         ) : (
-          <div className="space-y-4 relative z-10">
+          <div className={`${isMobileLandscape ? 'space-y-2.5' : 'space-y-4'} relative z-10`}>
             <div>
-              <label className="text-slate-600 text-xs font-extrabold mb-2 block uppercase tracking-widest">
+              <label className="text-slate-600 text-xs font-extrabold mb-1.5 block uppercase tracking-widest truncate">
                 Mã OTP (đã gửi đến {email})
               </label>
               <input
                 id="otp-input"
                 type="text"
+                inputMode="numeric"
                 value={otp}
                 onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
                 onKeyDown={(e) => e.key === 'Enter' && handleVerifyOtp()}
                 placeholder="_ _ _ _ _ _"
                 maxLength={6}
-                className="w-full bg-sky-50/80 border-2 border-sky-200 rounded-2xl px-4 py-3.5 text-amber-600 text-center text-2xl font-display tracking-widest focus:outline-none focus:ring-2 focus:ring-amber-500 focus:border-amber-500 transition-all font-bold"
-                autoFocus
+                className={`w-full bg-sky-50/80 border-2 border-sky-200 rounded-2xl px-4 text-amber-600 text-center font-display tracking-widest focus:outline-none focus:ring-2 focus:ring-amber-500 focus:border-amber-500 transition-all font-bold ${
+                  isMobileLandscape ? 'py-2 text-xl' : 'py-3.5 text-2xl'
+                }`}
+                autoFocus={!isTouch}
               />
-              <p className="text-slate-500 text-xs mt-2 font-medium">
-                Mã OTP có hiệu lực trong 5 phút.
-              </p>
+              {!isMobileLandscape && (
+                <p className="text-slate-500 text-xs mt-2 font-medium">
+                  Mã OTP có hiệu lực trong 5 phút.
+                </p>
+              )}
             </div>
 
             <button
               id="verify-otp-btn"
               onClick={handleVerifyOtp}
               disabled={loading || otp.length !== 6}
-              className="btn-3d-base btn-3d-gold w-full py-4 text-base gap-2"
+              className={`btn-3d-base btn-3d-gold w-full gap-2 ${
+                isMobileLandscape ? 'py-2.5 text-sm' : 'py-4 text-base'
+              }`}
             >
               <CheckCircle2 className="w-5 h-5" />
               {loading ? 'ĐANG XÁC THỰC...' : 'XÁC NHẬN'}

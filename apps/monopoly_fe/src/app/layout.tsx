@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Baloo_2, Be_Vietnam_Pro } from "next/font/google";
 import "./globals.css";
 
@@ -17,6 +17,13 @@ const fontSans = Be_Vietnam_Pro({
 export const metadata: Metadata = {
   title: 'Monopoly Online 🎲',
   description: 'Multiplayer Monopoly game — real-time 3D board experience',
+};
+
+export const viewport: Viewport = {
+  width: 'device-width',
+  initialScale: 1,
+  maximumScale: 1,
+  viewportFit: 'cover',
 };
 
 export default function RootLayout({

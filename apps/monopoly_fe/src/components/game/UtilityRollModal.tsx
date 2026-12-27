@@ -152,18 +152,18 @@ export const UtilityRollModal: React.FC<UtilityRollModalProps> = ({
 
   return (
     <div
-      className={`absolute inset-0 z-[110] items-center justify-center p-4 ${
+      className={`absolute inset-0 z-[110] items-center justify-center p-2 sm:p-4 ${
         nonBlocking
           ? 'pointer-events-none'
           : 'bg-slate-950/60 backdrop-blur-sm pointer-events-auto'
       } ${hidden ? 'hidden' : 'flex'}`}
     >
       <div
-        className={`bg-modal-tactile rounded-2xl max-w-sm w-full overflow-hidden text-center relative pointer-events-auto ${
+        className={`bg-modal-tactile rounded-2xl max-w-sm w-full max-h-[calc(100dvh-16px)] flex flex-col overflow-hidden text-center relative pointer-events-auto ${
           nonBlocking ? 'shadow-[0_24px_48px_rgba(15,23,42,0.45)]' : ''
         }`}
       >
-        <div className="px-6 pt-5 pb-3 border-b border-[#e8e3d9] flex items-center justify-between gap-2">
+        <div className="px-4 sm:px-6 pt-3.5 sm:pt-5 pb-2.5 sm:pb-3 border-b border-[#e8e3d9] flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
             <Zap className="w-5 h-5 text-emerald-600 shrink-0" />
             <span className="font-display font-bold text-lg text-slate-900 truncate">
@@ -194,7 +194,7 @@ export const UtilityRollModal: React.FC<UtilityRollModalProps> = ({
           </div>
         </div>
 
-        <div className="p-6">
+        <div className="p-4 sm:p-6 overflow-y-auto custom-scrollbar flex-1 min-h-0">
           <div className="text-slate-500 font-semibold text-xs uppercase tracking-wider mb-3 flex items-center justify-center gap-1">
             <Zap className="w-3.5 h-3.5 text-amber-500" /> Công Ty Tiện Ích
           </div>

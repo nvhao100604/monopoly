@@ -23,23 +23,23 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 bg-slate-950/60 z-[200] flex items-center justify-center p-4 backdrop-blur-sm">
-      <div className="bg-modal-tactile rounded-2xl max-w-2xl w-full overflow-hidden relative z-10 animate-fade-in-down">
-        <div className="px-6 pt-6 pb-3 border-b border-[#e8e3d9] text-center flex items-center justify-center gap-2.5">
+    <div className="fixed inset-0 bg-slate-950/60 z-[200] flex items-center justify-center p-2 sm:p-4 backdrop-blur-sm">
+      <div className="bg-modal-tactile rounded-2xl max-w-2xl w-full max-h-[calc(100dvh-16px)] flex flex-col overflow-hidden relative z-10 animate-fade-in-down">
+        <div className="px-4 sm:px-6 pt-4 sm:pt-6 pb-2.5 sm:pb-3 border-b border-[#e8e3d9] text-center flex items-center justify-center gap-2.5 shrink-0">
           <Trophy className="w-6 h-6 text-amber-500" />
           <h2 className="text-2xl font-display font-bold text-slate-900">
             Người chiến thắng
           </h2>
         </div>
 
-        <div className="p-7 text-center space-y-5">
+        <div className="p-4 sm:p-7 text-center space-y-4 sm:space-y-5 overflow-y-auto custom-scrollbar flex-1 min-h-0">
           <div className="inline-block bg-[#f4f1ea] text-slate-600 font-bold text-xs uppercase tracking-[0.2em] px-4 py-1.5 rounded-full">
             Game Over
           </div>
 
-          <div className="text-5xl font-display font-black text-slate-900 tracking-tight flex items-center justify-center gap-3">
-            <Crown className="w-10 h-10 text-amber-500" />
-            <span>{winner?.username}</span>
+          <div className="text-3xl sm:text-5xl font-display font-black text-slate-900 tracking-tight flex items-center justify-center gap-2.5 sm:gap-3">
+            <Crown className="w-8 h-8 sm:w-10 sm:h-10 text-amber-500 shrink-0" />
+            <span className="truncate">{winner?.username}</span>
           </div>
 
           <div className="bg-inset-well rounded-xl p-5">

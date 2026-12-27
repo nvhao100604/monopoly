@@ -30,16 +30,16 @@ export const VoteEndGameModal: React.FC<VoteEndGameModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 bg-slate-950/60 z-[150] flex items-center justify-center p-4 backdrop-blur-sm">
-      <div className="bg-modal-tactile rounded-2xl max-w-md w-full overflow-hidden relative">
-        <div className="px-6 pt-5 pb-3 border-b border-[#e8e3d9] text-center">
+    <div className="fixed inset-0 bg-slate-950/60 z-[150] flex items-center justify-center p-2 sm:p-4 backdrop-blur-sm">
+      <div className="bg-modal-tactile rounded-2xl max-w-md w-full max-h-[calc(100dvh-16px)] flex flex-col overflow-hidden relative">
+        <div className="px-4 sm:px-6 pt-3.5 sm:pt-5 pb-2.5 sm:pb-3 border-b border-[#e8e3d9] text-center shrink-0">
           <h3 className="text-lg font-display font-bold text-slate-900 flex items-center justify-center gap-2">
             <AlertTriangle className="w-5 h-5 text-amber-600" />
             <span>Bỏ phiếu kết thúc game</span>
           </h3>
         </div>
 
-        <div className="p-6 space-y-5 text-center">
+        <div className="p-4 sm:p-6 space-y-4 sm:space-y-5 text-center overflow-y-auto custom-scrollbar flex-1 min-h-0">
           <p className="text-slate-700 text-sm leading-relaxed font-semibold">
             Người chơi{' '}
             <span className="font-extrabold text-slate-900 text-base">

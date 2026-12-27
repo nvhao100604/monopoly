@@ -139,6 +139,7 @@ interface ActivityLogPanelProps {
   unreadChatCount: number;
   hasUnreadMention?: boolean;
   typingUsernames: string[];
+  compact?: boolean;
   onToggle: () => void;
   onSelectTab: (tab: DrawerTab) => void;
   onSendChat: (text: string) => Promise<{ ok: boolean; error?: string }>;
@@ -156,6 +157,7 @@ export const ActivityLogPanel: React.FC<ActivityLogPanelProps> = ({
   unreadChatCount,
   hasUnreadMention = false,
   typingUsernames,
+  compact = false,
   onToggle,
   onSelectTab,
   onSendChat,
@@ -366,9 +368,35 @@ export const ActivityLogPanel: React.FC<ActivityLogPanelProps> = ({
         : `${typingUsernames.slice(0, 2).join(', ')} đang nhập...`;
 
   return (
-    <div className="absolute bottom-5 left-6 z-[135] flex flex-col items-start gap-2.5">
-      {isOpen && (
-        <div className="bg-panel-tactile rounded-2xl w-80 overflow-visible animate-toast-pop">
+    <>
+      {compact && isOpen && (
+        <div
+          className="fixed inset-0 bg-slate-950/25 z-[144]"
+          onClick={onToggle}
+          aria-hidden="true"
+        />
+      )}
+      <div
+        className={`absolute z-[145] flex flex-col items-start ${
+          compact ? 'gap-1.5' : 'bottom-5 left-6 gap-2.5'
+        }`}
+        style={
+          compact
+            ? {
+                bottom: 'max(8px, var(--safe-bottom))',
+                left: 'max(8px, var(--safe-left))',
+              }
+            : undefined
+        }
+      >
+        {isOpen && (
+          <div
+            className={`bg-panel-tactile rounded-2xl overflow-visible animate-toast-pop flex flex-col ${
+              compact
+                ? 'w-[min(320px,calc(100vw-24px))] max-h-[calc(100dvh-54px)]'
+                : 'w-80'
+            }`}
+          >
           {/* Header 2 tab: Chat | Nhật ký */}
           <div className="bg-[#f4f1ea] border-b border-[#e2ddd2] rounded-t-2xl px-2.5 py-2 flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 flex-1 min-w-0">
@@ -429,9 +457,17 @@ export const ActivityLogPanel: React.FC<ActivityLogPanelProps> = ({
 
           {/* Nội dung Tab Chat */}
           {activeTab === 'chat' ? (
-            <div className="p-3 flex flex-col gap-2">
+            <div
+              className={`${
+                compact ? 'p-2 flex-1 min-h-0' : 'p-3'
+              } flex flex-col gap-2`}
+            >
               {/* Danh sách tin nhắn */}
-              <div className="h-56 overflow-y-auto custom-scrollbar flex flex-col gap-2 pr-0.5">
+              <div
+                className={`${
+                  compact ? 'flex-1 min-h-[96px] max-h-[34dvh]' : 'h-56'
+                } overflow-y-auto custom-scrollbar flex flex-col gap-2 pr-0.5`}
+              >
                 {chatMessages.length === 0 ? (
                   <div className="bg-inset-well rounded-xl py-8 px-3 text-center text-xs font-semibold text-slate-500 italic my-auto">
                     Chưa có tin nhắn nào. Cà khịa nhẹ một câu nhé!
@@ -633,7 +669,11 @@ export const ActivityLogPanel: React.FC<ActivityLogPanelProps> = ({
             </div>
           ) : (
             /* Nội dung Tab Nhật ký */
-            <div className="p-3 max-h-72 overflow-y-auto custom-scrollbar flex flex-col gap-2">
+            <div
+              className={`${
+                compact ? 'p-2 flex-1 min-h-0 max-h-[48dvh]' : 'p-3 max-h-72'
+              } overflow-y-auto custom-scrollbar flex flex-col gap-2`}
+            >
               {logs.length === 0 ? (
                 <div className="bg-inset-well rounded-xl py-6 px-3 text-center text-xs font-semibold text-slate-500 italic">
                   Chưa có hoạt động nào trong ván đấu
@@ -665,26 +705,29 @@ export const ActivityLogPanel: React.FC<ActivityLogPanelProps> = ({
       <button
         type="button"
         onClick={onToggle}
-        className={`btn-3d-base px-3.5 py-2 text-xs flex items-center gap-2 relative ${
+        className={`btn-3d-base ${
+          compact ? 'px-2.5 py-1.5 text-[11px] gap-1.5 rounded-xl' : 'px-3.5 py-2 text-xs gap-2'
+        } flex items-center relative ${
           isOpen ? 'btn-3d-gold' : 'btn-3d-slate'
         }`}
       >
-        <MessageCircle className="w-4 h-4" />
-        <span>Chat &amp; Nhật ký</span>
+        <MessageCircle className={compact ? 'w-3.5 h-3.5' : 'w-4 h-4'} />
+        <span>{compact ? 'Chat' : 'Chat & Nhật ký'}</span>
         {!isOpen && hasUnreadMention && (
           <span
             title="Có người nhắc đến bạn trong chat"
-            className="min-w-[20px] h-5 px-1.5 rounded-full bg-amber-300 text-amber-950 text-[10px] font-bold flex items-center justify-center leading-none"
+            className="min-w-[18px] h-[18px] px-1 rounded-full bg-amber-300 text-amber-950 text-[10px] font-bold flex items-center justify-center leading-none"
           >
             @
           </span>
         )}
         {!isOpen && unreadChatCount > 0 && (
-          <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-red-600 text-white text-[10px] font-bold flex items-center justify-center leading-none">
+          <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-white text-[10px] font-bold flex items-center justify-center leading-none">
             {unreadChatCount > 9 ? '9+' : unreadChatCount}
           </span>
         )}
       </button>
-    </div>
+      </div>
+    </>
   );
 };

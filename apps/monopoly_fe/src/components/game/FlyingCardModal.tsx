@@ -104,7 +104,7 @@ export const FlyingCardModal: React.FC<FlyingCardModalProps> = ({
 
   return (
     <div
-      className={`fixed inset-0 z-[130] items-center justify-center p-4 ${
+      className={`fixed inset-0 z-[130] items-center justify-center p-2 sm:p-4 ${
         hidden ? 'hidden' : 'flex'
       } ${nonBlocking ? 'pointer-events-none' : ''}`}
     >
@@ -113,7 +113,7 @@ export const FlyingCardModal: React.FC<FlyingCardModalProps> = ({
         <div className="absolute inset-0 bg-slate-950/60 backdrop-blur-sm animate-backdrop-fade" />
       )}
 
-      <div className="flying-card-stage relative z-10 max-w-sm w-full">
+      <div className="flying-card-stage relative z-10 max-w-sm w-full max-h-[calc(100dvh-16px)]">
         <div ref={flightRef} className="w-full will-change-transform">
           <div className={phase === 'flip' ? 'animate-card-flip-pop' : ''}>
             <div
@@ -124,12 +124,12 @@ export const FlyingCardModal: React.FC<FlyingCardModalProps> = ({
             >
               {/* Mặt lưng thẻ bài đồng bộ với 2 chồng thẻ trên bàn cờ */}
               <div
-                className={`flying-card-face flying-card-back w-full h-full rounded-2xl p-3 border-[2.5px] border-slate-900 shadow-[0_8px_0_rgba(15,23,42,0.34)] flex flex-col ${
+                className={`flying-card-face flying-card-back w-full h-full rounded-2xl p-2.5 sm:p-3 border-[2.5px] border-slate-900 shadow-[0_8px_0_rgba(15,23,42,0.34)] flex flex-col ${
                   isChance ? 'bg-amber-400' : 'bg-sky-500'
                 }`}
               >
                 <div
-                  className={`flex-1 w-full rounded-xl border-2 border-dashed flex flex-col items-center justify-center gap-2 min-h-[260px] ${
+                  className={`flex-1 w-full rounded-xl border-2 border-dashed flex flex-col items-center justify-center gap-2 min-h-[180px] sm:min-h-[260px] ${
                     isChance
                       ? 'bg-amber-100/90 border-amber-800/45 text-amber-700'
                       : 'bg-sky-100/90 border-sky-900/45 text-sky-700'

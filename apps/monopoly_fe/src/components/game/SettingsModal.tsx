@@ -45,18 +45,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[165] flex items-center justify-center bg-slate-950/55 backdrop-blur-sm p-4"
+      className="fixed inset-0 z-[165] flex items-center justify-center bg-slate-950/55 backdrop-blur-sm p-2 sm:p-4"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
       aria-label="Cài đặt âm thanh"
     >
       <div
-        className="bg-modal-tactile rounded-2xl w-full max-w-sm overflow-hidden text-slate-900"
+        className="bg-modal-tactile rounded-2xl w-full max-w-sm max-h-[calc(100dvh-16px)] flex flex-col overflow-hidden text-slate-900"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header phẳng, thoáng */}
-        <div className="px-5 pt-5 pb-3 border-b border-[#e8e3d9] flex items-center justify-between gap-2">
+        <div className="px-4 sm:px-5 pt-3.5 sm:pt-5 pb-2.5 sm:pb-3 border-b border-[#e8e3d9] flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
             <Settings className="w-5 h-5 text-slate-700 shrink-0" />
             <h2 className="font-display font-bold text-lg text-slate-900 truncate">
@@ -74,7 +74,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </div>
 
         {/* Nội dung mục Âm thanh */}
-        <div className="p-5 space-y-4">
+        <div className="p-4 sm:p-5 space-y-3.5 sm:space-y-4 overflow-y-auto custom-scrollbar flex-1 min-h-0">
           <div className="text-[11px] font-extrabold uppercase tracking-widest text-slate-500">
             Âm thanh
           </div>

@@ -66,8 +66,13 @@ export const TutorToggleButton: React.FC<{
   isOpen: boolean;
   onToggle: () => void;
   size?: 'lobby' | 'hud';
-}> = ({ isOpen, onToggle, size = 'hud' }) => {
-  const heightClass = size === 'lobby' ? 'h-10 px-3' : 'h-9 px-2';
+  compact?: boolean;
+}> = ({ isOpen, onToggle, size = 'hud', compact = false }) => {
+  const heightClass = compact
+    ? 'w-8 h-8 justify-center'
+    : size === 'lobby'
+      ? 'h-10 px-3'
+      : 'h-9 px-2';
 
   return (
     <button
@@ -87,18 +92,20 @@ export const TutorToggleButton: React.FC<{
           isOpen ? 'text-amber-800' : 'text-amber-700'
         }`}
       />
-      {size === 'lobby' && (
+      {!compact && size === 'lobby' && (
         <span className="hidden sm:inline tracking-wide">Hướng dẫn</span>
       )}
-      <span
-        className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold uppercase leading-none ${
-          isOpen
-            ? 'bg-amber-400 text-amber-950'
-            : 'bg-[#f4f1ea] text-slate-600'
-        }`}
-      >
-        {isOpen ? 'Bật' : 'Tắt'}
-      </span>
+      {!compact && (
+        <span
+          className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold uppercase leading-none ${
+            isOpen
+              ? 'bg-amber-400 text-amber-950'
+              : 'bg-[#f4f1ea] text-slate-600'
+          }`}
+        >
+          {isOpen ? 'Bật' : 'Tắt'}
+        </span>
+      )}
     </button>
   );
 };
@@ -492,14 +499,14 @@ export const TutorialPanel: React.FC<TutorialPanelProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[162] flex items-center justify-center md:justify-end md:items-start md:pt-16 md:pr-6 bg-slate-950/35 p-3 sm:p-4"
+      className="fixed inset-0 z-[162] flex items-center justify-center xl:justify-end xl:items-start xl:pt-16 xl:pr-6 bg-slate-950/35 p-2 sm:p-4"
       onClick={onClose}
       role="dialog"
       aria-modal="false"
       aria-label="Hướng dẫn chơi Cờ Tỷ Phú"
     >
       <div
-        className="bg-modal-tactile rounded-2xl w-full max-w-xl max-h-[82vh] flex flex-col overflow-hidden text-slate-900"
+        className="bg-modal-tactile rounded-2xl w-full max-w-xl max-h-[calc(100dvh-16px)] xl:max-h-[82dvh] flex flex-col overflow-hidden text-slate-900"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header cố định */}

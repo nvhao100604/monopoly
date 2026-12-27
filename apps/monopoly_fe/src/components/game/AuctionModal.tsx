@@ -110,12 +110,12 @@ export const AuctionModal: React.FC<AuctionModalProps> = ({
 
   return (
     <div
-      className={`fixed inset-0 bg-slate-950/60 z-[150] items-center justify-center p-4 backdrop-blur-sm ${
+      className={`fixed inset-0 bg-slate-950/60 z-[150] items-center justify-center p-2 sm:p-4 backdrop-blur-sm ${
         hidden ? 'hidden' : 'flex'
       }`}
     >
-      <div className="bg-modal-tactile rounded-2xl max-w-md w-full overflow-hidden relative">
-        <div className="px-6 pt-5 pb-3 border-b border-[#e8e3d9] flex items-center justify-between gap-2">
+      <div className="bg-modal-tactile rounded-2xl max-w-md w-full max-h-[calc(100dvh-16px)] flex flex-col overflow-hidden relative">
+        <div className="px-4 sm:px-6 pt-3.5 sm:pt-5 pb-2.5 sm:pb-3 border-b border-[#e8e3d9] flex items-center justify-between gap-2 shrink-0">
           <h3 className="text-lg font-display font-bold text-slate-900 flex items-center gap-2">
             <Gavel className="w-5 h-5 text-amber-700" />
             <span>Phiên Đấu Giá</span>
@@ -132,7 +132,7 @@ export const AuctionModal: React.FC<AuctionModalProps> = ({
           )}
         </div>
 
-        <div className="p-6 space-y-4">
+        <div className="p-4 sm:p-6 space-y-3 sm:space-y-4 overflow-y-auto custom-scrollbar flex-1 min-h-0">
           <p className="text-sm font-semibold flex items-center gap-1.5 min-w-0 text-slate-600">
             <Tag className="w-4 h-4 text-amber-700 shrink-0" />
             <span className="shrink-0">Đang đấu giá:</span>

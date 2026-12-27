@@ -399,6 +399,12 @@ function PlayerCharacter3D({
             transform: 'translateZ(2px)',
             transformStyle: 'preserve-3d',
           }}
+          onPointerDown={(e) => {
+            e.stopPropagation();
+          }}
+          onPointerUp={(e) => {
+            e.stopPropagation();
+          }}
           onMouseDown={(e) => {
             e.stopPropagation();
           }}
@@ -2083,18 +2089,30 @@ export const Board3DPiecesLayer: React.FC<Board3DPiecesLayerProps> = ({
                   width: `${b.w}px`,
                   height: `${b.h}px`,
                 }}
-                onMouseEnter={(e) => onCellHover?.(pos, e.clientX, e.clientY)}
-                onMouseMove={(e) => onCellHover?.(pos, e.clientX, e.clientY)}
-                onMouseLeave={() => onCellHover?.(null, 0, 0)}
-                onMouseDown={(e) => {
+                onPointerEnter={(e) => {
+                  if (e.pointerType === 'mouse') {
+                    onCellHover?.(pos, e.clientX, e.clientY);
+                  }
+                }}
+                onPointerMove={(e) => {
+                  if (e.pointerType === 'mouse') {
+                    onCellHover?.(pos, e.clientX, e.clientY);
+                  }
+                }}
+                onPointerLeave={(e) => {
+                  if (e.pointerType === 'mouse') {
+                    onCellHover?.(null, 0, 0);
+                  }
+                }}
+                onPointerDown={(e) => {
                   cellPointerDownRef.current = { x: e.clientX, y: e.clientY };
                 }}
-                onMouseUp={(e) => {
+                onPointerUp={(e) => {
                   const down = cellPointerDownRef.current;
                   cellPointerDownRef.current = null;
                   if (!down) return;
                   const dist = Math.hypot(e.clientX - down.x, e.clientY - down.y);
-                  if (dist < 6) {
+                  if (dist < 8) {
                     onCellClick?.(pos);
                   }
                 }}

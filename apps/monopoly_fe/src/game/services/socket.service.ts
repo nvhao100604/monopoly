@@ -172,14 +172,73 @@ class SocketService {
     });
   }
 
-  buyProperty(gameSessionId: string, playerId: string, position: number) {
+  buyProperty(
+    gameSessionId: string,
+    playerId: string,
+    position: number,
+    onAck?: (ok: boolean, error?: string) => void,
+  ) {
     if (!this.socket) return;
-    this.socket.emit('BUY_PROPERTY', { gameSessionId, playerId, position });
+    this.socket.emit(
+      'BUY_PROPERTY',
+      { gameSessionId, playerId, position },
+      (response?: { status?: string; message?: string }) => {
+        if (!onAck) return;
+        if (response?.status === 'error') {
+          onAck(false, response.message);
+        } else {
+          onAck(true);
+        }
+      },
+    );
   }
 
-  upgradeProperty(gameSessionId: string, playerId: string, position: number) {
+  upgradeProperty(
+    gameSessionId: string,
+    playerId: string,
+    position: number,
+    onAck?: (ok: boolean, error?: string) => void,
+  ) {
     if (!this.socket) return;
-    this.socket.emit('UPGRADE_PROPERTY', { gameSessionId, playerId, position });
+    this.socket.emit(
+      'UPGRADE_PROPERTY',
+      { gameSessionId, playerId, position },
+      (response?: { status?: string; message?: string }) => {
+        if (!onAck) return;
+        if (response?.status === 'error') {
+          onAck(false, response.message);
+        } else {
+          onAck(true);
+        }
+      },
+    );
+  }
+
+  toggleReady(
+    gameSessionId: string,
+    playerId: string,
+  ): Promise<{ ok: boolean; error?: string; gameStarted?: boolean }> {
+    return new Promise((resolve) => {
+      if (!this.socket) {
+        resolve({ ok: false, error: 'Chưa kết nối máy chủ' });
+        return;
+      }
+      this.socket.emit(
+        'TOGGLE_READY',
+        { gameSessionId, playerId },
+        (response?: {
+          status?: string;
+          message?: string;
+          gameStarted?: boolean;
+        }) => {
+          if (response?.status === 'error') {
+            resolve({ ok: false, error: response.message });
+          } else {
+            resolve({ ok: true, gameStarted: Boolean(response?.gameStarted) });
+          }
+        },
+      );
+    });
   }
 
   payJailFine(gameSessionId: string, playerId: string) {
@@ -207,9 +266,9 @@ class SocketService {
     this.socket.emit('DELETE_ROOM', { gameSessionId });
   }
 
-  endTurn(gameSessionId: string, nextTurnId: string) {
+  endTurn(gameSessionId: string, nextTurnId: string, playerId?: string) {
     if (!this.socket) return;
-    this.socket.emit('END_TURN', { gameSessionId, nextTurnId });
+    this.socket.emit('END_TURN', { gameSessionId, nextTurnId, playerId });
   }
 
   applyCardEffect(gameSessionId: string, playerId: string, card: any) {

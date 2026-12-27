@@ -26,6 +26,7 @@ import { FlyingCardModal } from './FlyingCardModal';
 import { SettingsModal } from './SettingsModal';
 import { TutorialPanel, TutorToggleButton } from './TutorialPanel';
 import { useTutorialState } from '@/game/hooks/useTutorialState';
+import { useViewportMode } from '@/game/hooks/useViewportMode';
 import { apiService } from '@/game/services/api.service';
 import { broadcastTabEvent, subscribeTabEvents } from '@/game/utils/tabSync';
 import type { ImpactVfx, ProjectileFlight } from './Interaction3DEffects';
@@ -81,6 +82,8 @@ import {
   MapPin,
   TrainFront,
   Droplets,
+  MoreHorizontal,
+  Smartphone,
 } from 'lucide-react';
 
 export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { sessionId: string; playerId: string, role?: string }) {
@@ -103,7 +106,34 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
   const [isPawnAnimating, setIsPawnAnimating] = useState(false);
   const [goFlushSignal, setGoFlushSignal] = useState(0);
   const [players, setPlayers] = useState<any[]>([]);
+  const [gameStatus, setGameStatus] = useState<'WAITING' | 'PLAYING' | 'FINISHED'>('WAITING');
   const [currentTurnId, setCurrentTurnId] = useState<string | null>(null);
+  const [isTurnTransitioning, setIsTurnTransitioning] = useState<boolean>(false);
+  const turnTransitionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const triggerTurnTransitionDelay = useCallback((delayMs: number) => {
+    if (turnTransitionTimerRef.current) {
+      clearTimeout(turnTransitionTimerRef.current);
+      turnTransitionTimerRef.current = null;
+    }
+    if (delayMs <= 0) {
+      setIsTurnTransitioning(false);
+      return;
+    }
+    setIsTurnTransitioning(true);
+    turnTransitionTimerRef.current = setTimeout(() => {
+      setIsTurnTransitioning(false);
+      turnTransitionTimerRef.current = null;
+    }, delayMs);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (turnTransitionTimerRef.current) {
+        clearTimeout(turnTransitionTimerRef.current);
+      }
+    };
+  }, []);
 
   const [pendingNextTurnId, setPendingNextTurnId] = useState<string | null>(null);
 
@@ -177,6 +207,25 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
   useEffect(() => { dice3DDataRef.current = dice3DData; }, [dice3DData]);
 
   // 3D Orbit, Rotation & Responsive Scale state
+  const {
+    mode: viewportMode,
+    width: vpWidth,
+    height: vpHeight,
+    isMobileLandscape,
+    isMobilePortrait,
+    isTablet,
+  } = useViewportMode();
+  const isCompactHud = isMobileLandscape || isMobilePortrait;
+  const isShortScreen = isMobileLandscape || vpHeight < 540;
+  const isCompactHudRef = useRef<boolean>(isCompactHud);
+  useEffect(() => {
+    isCompactHudRef.current = isCompactHud;
+  }, [isCompactHud]);
+
+  const [portraitDismissed, setPortraitDismissed] = useState<boolean>(false);
+  const [isAssetDrawerOpen, setIsAssetDrawerOpen] = useState<boolean>(false);
+  const [isCompactRoomMenuOpen, setIsCompactRoomMenuOpen] = useState<boolean>(false);
+
   const [rotX, setRotX] = useState<number>(46); // góc nhìn 3D chính diện rõ chữ
   const [rotZ, setRotZ] = useState<number>(0);
   const [boardScale, setBoardScale] = useState<number>(0.82);
@@ -187,20 +236,52 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
     startX: 46,
     startZ: 0,
   });
+  const activePointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
+  const pinchStateRef = useRef<{ startDist: number; startZoom: number } | null>(null);
 
   useEffect(() => {
-    const updateScale = () => {
-      const availW = Math.max(320, window.innerWidth - 620);
-      const availH = Math.max(280, window.innerHeight - 125);
-      const nextScale = Math.min(0.92, Math.max(0.42, Math.min(availW / 832, availH / 832)));
-      setBoardScale(nextScale);
-    };
-    updateScale();
-    window.addEventListener('resize', updateScale);
-    return () => window.removeEventListener('resize', updateScale);
-  }, []);
+    let nextScale = 0.82;
+    if (viewportMode === 'mobile-landscape') {
+      const availW = Math.max(240, vpWidth - 340);
+      const availH = Math.max(210, vpHeight - 58);
+      nextScale = Math.min(0.65, Math.max(0.34, Math.min(availW / 832, availH / 832)));
+    } else if (viewportMode === 'mobile-portrait') {
+      const availW = Math.max(240, vpWidth - 24);
+      const availH = Math.max(240, vpHeight - 210);
+      nextScale = Math.min(0.56, Math.max(0.33, Math.min(availW / 832, availH / 832)));
+    } else if (viewportMode === 'tablet') {
+      if (vpWidth >= vpHeight) {
+        const availW = Math.max(320, vpWidth - 480);
+        const availH = Math.max(280, vpHeight - 110);
+        nextScale = Math.min(0.9, Math.max(0.42, Math.min(availW / 832, availH / 832)));
+      } else {
+        const availW = Math.max(300, vpWidth - 80);
+        const availH = Math.max(300, vpHeight - 230);
+        nextScale = Math.min(0.85, Math.max(0.4, Math.min(availW / 832, availH / 832)));
+      }
+    } else {
+      const availW = Math.max(320, vpWidth - 620);
+      const availH = Math.max(280, vpHeight - 125);
+      nextScale = Math.min(0.92, Math.max(0.42, Math.min(availW / 832, availH / 832)));
+    }
+    setBoardScale(nextScale);
+  }, [viewportMode, vpWidth, vpHeight]);
+
+  useEffect(() => {
+    if (viewportMode === 'tablet' && vpHeight < 700) {
+      setIsInventoryOpen(false);
+    }
+    if (!isCompactHud) {
+      setIsAssetDrawerOpen(false);
+      setIsCompactRoomMenuOpen(false);
+    }
+  }, [viewportMode, vpHeight, isCompactHud]);
 
   const [zoomLevel, setZoomLevel] = useState<number>(1);
+  const zoomLevelRef = useRef<number>(1);
+  useEffect(() => {
+    zoomLevelRef.current = zoomLevel;
+  }, [zoomLevel]);
   const [showDevTools, setShowDevTools] = useState<boolean>(false);
   const [isInventoryOpen, setIsInventoryOpen] = useState<boolean>(true);
   const [assetFilterTab, setAssetFilterTab] = useState<'all' | 'property' | 'other' | 'mortgaged'>('all');
@@ -223,20 +304,55 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
     return () => el.removeEventListener('wheel', handleWheel);
   }, []);
 
-  const handleBoardMouseDown = (e: React.MouseEvent) => {
+  const handleBoardPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     const target = e.target as HTMLElement;
-    if (target.tagName === 'BUTTON' || target.closest('button') || target.closest('input')) return;
-    setIsDraggingBoard(true);
-    dragStartRef.current = {
-      x: e.clientX,
-      y: e.clientY,
-      startX: rotX,
-      startZ: rotZ,
-    };
+    if (
+      target.tagName === 'BUTTON' ||
+      target.closest('button') ||
+      target.closest('input')
+    ) {
+      return;
+    }
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+
+    activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    if (activePointersRef.current.size === 2) {
+      const pts = Array.from(activePointersRef.current.values());
+      const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+      pinchStateRef.current = {
+        startDist: Math.max(12, dist),
+        startZoom: zoomLevelRef.current,
+      };
+      setIsDraggingBoard(false);
+      return;
+    }
+
+    if (activePointersRef.current.size === 1) {
+      pinchStateRef.current = null;
+      setIsDraggingBoard(true);
+      dragStartRef.current = {
+        x: e.clientX,
+        y: e.clientY,
+        startX: rotX,
+        startZ: rotZ,
+      };
+    }
   };
 
-  const handleBoardMouseMove = (e: React.MouseEvent) => {
-    if (!isDraggingBoard) return;
+  const handleBoardPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!activePointersRef.current.has(e.pointerId)) return;
+    activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    if (activePointersRef.current.size >= 2 && pinchStateRef.current) {
+      const pts = Array.from(activePointersRef.current.values());
+      const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+      const ratio = dist / pinchStateRef.current.startDist;
+      setZoomLevel(clampZoom(pinchStateRef.current.startZoom * ratio));
+      return;
+    }
+
+    if (!isDraggingBoard || pinchStateRef.current) return;
     const deltaX = e.clientX - dragStartRef.current.x;
     const deltaY = e.clientY - dragStartRef.current.y;
 
@@ -247,9 +363,34 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
     setRotX(newRotX);
   };
 
-  const handleBoardMouseUp = () => {
-    setIsDraggingBoard(false);
+  const handleBoardPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    activePointersRef.current.delete(e.pointerId);
+    if (activePointersRef.current.size < 2) {
+      pinchStateRef.current = null;
+      setIsDraggingBoard(false);
+    }
   };
+
+  const cycleCameraPreset = () => {
+    if (rotX === 46 && rotZ === 0) {
+      setRotX(50);
+      setRotZ(-35);
+    } else if (rotX === 50 && rotZ === -35) {
+      setRotX(0);
+      setRotZ(0);
+    } else {
+      setRotX(46);
+      setRotZ(0);
+    }
+  };
+  const currentCameraPresetLabel =
+    rotX === 46 && rotZ === 0
+      ? '3D'
+      : rotX === 50 && rotZ === -35
+        ? 'ISO'
+        : rotX === 0 && rotZ === 0
+          ? 'TOP'
+          : '3D';
 
   const [liveToast, setLiveToast] = useState<{
     id: string;
@@ -438,12 +579,12 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
       setUtilityRollResult(null);
 
       if (next) {
-        socketService.endTurn(testSessionId, next);
+        socketService.endTurn(testSessionId, next, currentPlayerId);
         setPendingNextTurnId(null);
       }
       broadcastTabEvent({ type: 'GAME_STATE_SYNC', sessionId: testSessionId });
     },
-    [pendingNextTurnId, testSessionId],
+    [pendingNextTurnId, testSessionId, currentPlayerId],
   );
 
   const handleDice3DComplete = useCallback(() => {
@@ -529,6 +670,9 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
 
       const nextPlayers = data?.players || [];
       setPlayers(nextPlayers);
+      if (data?.gameStatus) {
+        setGameStatus(data.gameStatus);
+      }
       const turnId = data?.boardState?.currentTurnId || null;
       setCurrentTurnId(turnId);
 
@@ -622,6 +766,46 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
                   );
                   setRentPaidThisTurn(actionData.amount);
                 }
+              } else if (
+                actionData.type === 'UPGRADE_PROPERTY' ||
+                actionData.type === 'MORTGAGED_ACK'
+              ) {
+                const cell = bData.find((c: any) => c.position === actionData.position);
+                const ownerPlayer = nextPlayers.find((p: any) =>
+                  (p.properties || []).some((pr: any) => pr.position === actionData.position),
+                );
+                const matchedProp = (ownerPlayer?.properties || []).find(
+                  (pr: any) => pr.position === actionData.position,
+                );
+                setCurrentLandedCell(cell ?? null);
+                setCurrentPropertyOwnerId(ownerPlayer?.id ?? null);
+                setCurrentPropertyDetails(
+                  matchedProp
+                    ? {
+                        houses: matchedProp.houses,
+                        hotels: matchedProp.hotels,
+                        isMortgaged: matchedProp.isMortgaged,
+                        mortgagedAtRoll: matchedProp.mortgagedAtRoll ?? null,
+                      }
+                    : null,
+                );
+                setRentPaidThisTurn(0);
+                setActiveCard(null);
+                setUtilityRollPending(null);
+              } else if (actionData.type === 'TAX_ACK') {
+                const cell = bData.find((c: any) => c.position === actionData.position);
+                setTaxPopup({
+                  title: cell?.name || 'Thuế',
+                  amount: actionData.amount ?? cell?.price ?? 0,
+                  playerName:
+                    nextPlayers.find((p: any) => p.id === currentPlayerId)?.user?.username ||
+                    'Bạn',
+                  isMyTurn: true,
+                  nextTurnId: actionData.nextTurnId ?? null,
+                });
+                setCurrentLandedCell(null);
+                setActiveCard(null);
+                setUtilityRollPending(null);
               } else if (actionData.type === 'CARD') {
                 setActiveCard(actionData.card);
                 setCurrentLandedCell(null);
@@ -966,7 +1150,7 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
       setCurrentTurnId(data.nextTurnId);
       setIsPawnAnimating(false);
         if (data.payerId === currentPlayerId) {
-          socketService.endTurn(testSessionId, data.nextTurnId);
+          socketService.endTurn(testSessionId, data.nextTurnId, currentPlayerId);
         }
       }
     };
@@ -1119,6 +1303,7 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
       import('@/game/services/api.service').then(({ apiService }) => {
         apiService.getGameState(testSessionId).then(data => {
           setPlayers(data.players || []);
+          setGameStatus(data.gameStatus ?? 'WAITING');
           setCurrentTurnId(data.boardState?.currentTurnId || null);
         });
         apiService.getMyProperties(testSessionId, currentPlayerId).then(props => {
@@ -1148,9 +1333,64 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
       import('@/game/services/api.service').then(({ apiService }) => {
         apiService.getGameState(testSessionId).then(data => {
           setPlayers(data.players || []);
+          if (data.gameStatus) setGameStatus(data.gameStatus);
           setCurrentTurnId(data.boardState?.currentTurnId || null);
         });
       });
+    };
+
+    const handlePlayerReadyUpdated = (data: {
+      playerId: string;
+      isReady: boolean;
+      readyCount: number;
+      totalPlayers: number;
+    }) => {
+      if (!data?.playerId) return;
+      setPlayers((prev) =>
+        prev.map((p) =>
+          p.id === data.playerId ? { ...p, isReady: data.isReady } : p,
+        ),
+      );
+      const pName =
+        playersRef.current.find((p) => p.id === data.playerId)?.user?.username ||
+        'Người chơi';
+      pushEventLog(
+        data.isReady
+          ? `${pName} đã Sẵn sàng (${data.readyCount}/${data.totalPlayers})`
+          : `${pName} hủy Sẵn sàng (${data.readyCount}/${data.totalPlayers})`,
+        'info',
+        { skipToast: data.playerId === currentPlayerId },
+      );
+    };
+
+    const handleGameStarted = (data: {
+      gameStatus?: 'PLAYING';
+      players?: any[];
+      currentTurnId?: string | null;
+      transitionDelayMs?: number;
+    }) => {
+      setGameStatus('PLAYING');
+      if (Array.isArray(data.players)) {
+        setPlayers(data.players);
+      }
+      const firstId = data.currentTurnId ?? null;
+      setCurrentTurnId(firstId);
+      setWaitingForAction(false);
+      setIsRolling(false);
+      setIsPawnAnimating(false);
+      triggerTurnTransitionDelay(data.transitionDelayMs ?? 1200);
+
+      const orderedNames = (data.players || [])
+        .filter((p) => p.role === 'PLAYER' && !p.isBankrupt)
+        .map((p) => p.user?.username || 'Ai đó');
+      const firstName =
+        (data.players || []).find((p) => p.id === firstId)?.user?.username ||
+        orderedNames[0] ||
+        'Người chơi 1';
+      pushEventLog(
+        `Đã trộn lượt! Thứ tự: ${orderedNames.join(' → ')} · Lượt đầu: ${firstName}!`,
+        'success',
+      );
     };
 
     const handlePlayerCharacterUpdated = (data: {
@@ -1188,6 +1428,11 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
 
       setCurrentTurnId(data.nextTurnId);
       setIsPawnAnimating(false);
+      if (typeof data.transitionDelayMs === 'number' && data.transitionDelayMs > 0) {
+        triggerTurnTransitionDelay(data.transitionDelayMs);
+      } else if (data.nextTurnId && data.nextTurnId === currentPlayerId) {
+        triggerTurnTransitionDelay(900);
+      }
       if (data.skippedOfflinePlayerId) {
         const skippedName =
           playersRef.current.find(p => p.id === data.skippedOfflinePlayerId)?.user?.username || 'Người chơi';
@@ -1393,11 +1638,21 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
           playMentionTing();
         }
 
-        // Tự động mở panel góc dưới trái, chuyển sang tab Chat và reset số tin chưa đọc (không auto-focus ô input)
-        setIsLogOpen(true);
-        setActiveDrawerTab('chat');
-        setUnreadChatCount(0);
-        setHasUnreadMention(false);
+        if (isCompactHudRef.current) {
+          // Trên điện thoại màn hình thấp, không tự bung ngăn kéo Chat che bàn cờ — chỉ báo badge + âm ting + bong bóng 3D
+          if (!isLogOpenRef.current || activeDrawerTabRef.current !== 'chat') {
+            setUnreadChatCount((prev) => prev + 1);
+            if (isMentioningMe) {
+              setHasUnreadMention(true);
+            }
+          }
+        } else {
+          // Tự động mở panel góc dưới trái trên Desktop & Tablet, chuyển sang tab Chat và reset số tin chưa đọc
+          setIsLogOpen(true);
+          setActiveDrawerTab('chat');
+          setUnreadChatCount(0);
+          setHasUnreadMention(false);
+        }
       }
 
       // Hiển thị bong bóng thoại 3D trên đầu nhân vật (tự ẩn sau 4s, reset timer nếu nhắn tiếp)
@@ -1544,6 +1799,8 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
     socketService.on('GAME_RESET', handleGameReset);
     socketService.on('ROOM_DELETED', handleRoomDeleted);
     socketService.on('PLAYER_JOINED', handlePlayerJoined);
+    socketService.on('PLAYER_READY_UPDATED', handlePlayerReadyUpdated);
+    socketService.on('GAME_STARTED', handleGameStarted);
     socketService.on('PLAYER_CHARACTER_UPDATED', handlePlayerCharacterUpdated);
     socketService.on('TURN_ENDED', handleTurnEnded);
     socketService.on('AUCTION_STARTED', handleAuctionStarted);
@@ -1576,6 +1833,8 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
       socketService.off('GAME_RESET', handleGameReset);
       socketService.off('ROOM_DELETED', handleRoomDeleted);
       socketService.off('PLAYER_JOINED', handlePlayerJoined);
+      socketService.off('PLAYER_READY_UPDATED', handlePlayerReadyUpdated);
+      socketService.off('GAME_STARTED', handleGameStarted);
       socketService.off('PLAYER_CHARACTER_UPDATED', handlePlayerCharacterUpdated);
       socketService.off('TURN_ENDED', handleTurnEnded);
       socketService.off('AUCTION_STARTED', handleAuctionStarted);
@@ -1590,7 +1849,7 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
       socketService.off('ROLL_ERROR', handleRollError);
       socketService.off('SKIP_TURN_ERROR', handleSkipTurnError);
     };
-  }, [currentTurnId, testSessionId, currentPlayerId, commitTurn, pushEventLog, logStorageKey, triggerLaughBanner]);
+  }, [currentTurnId, testSessionId, currentPlayerId, commitTurn, pushEventLog, logStorageKey, triggerLaughBanner, triggerTurnTransitionDelay]);
 
   // ─── Xử lý sau khi animation Phaser hoàn thành ────────────────────────────
   useEffect(() => {
@@ -1755,8 +2014,9 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
               });
               setWaitingForAction(true);
               setPendingNextTurnId(data.nextTurnId ?? null);
-              return;
             }
+            // Giữ nguyên lượt hiện tại trên mọi màn hình cho tới khi người nộp thuế bấm xác nhận (TURN_ENDED)
+            return;
           }
           if (data.nextTurnId) {
             if (data.talismansCleared) {
@@ -1816,8 +2076,18 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
 
   const handleBuyProperty = () => {
     if (!currentTurnId || !currentLandedCell) return;
-    socketService.buyProperty(testSessionId, currentTurnId, currentLandedCell.position);
-    commitTurn();
+    socketService.buyProperty(
+      testSessionId,
+      currentTurnId,
+      currentLandedCell.position,
+      (ok, err) => {
+        if (ok) {
+          commitTurn();
+        } else if (err) {
+          pushEventLog(err, 'error');
+        }
+      },
+    );
   };
 
   const handleSkipProperty = () => {
@@ -1838,8 +2108,18 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
 
   const handleUpgradeProperty = () => {
     if (!currentTurnId || !currentLandedCell) return;
-    socketService.upgradeProperty(testSessionId, currentTurnId, currentLandedCell.position);
-    commitTurn();
+    socketService.upgradeProperty(
+      testSessionId,
+      currentTurnId,
+      currentLandedCell.position,
+      (ok, err) => {
+        if (ok) {
+          commitTurn();
+        } else if (err) {
+          pushEventLog(err, 'error');
+        }
+      },
+    );
   };
 
   const handleSkipUpgrade = () => commitTurn();
@@ -1902,7 +2182,27 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
   const myPlayer = players.find((p) => p.id === currentPlayerId) ?? null;
   const myBalance: number = myPlayer?.balance ?? 0;
   const currentPlayerProperties = myProperties;
-  const canRoll = isReady && !isRolling && !waitingForAction && !!currentTurnId && currentTurnId === currentPlayerId;
+  const activeRoomPlayers = players.filter((p) => p.role === 'PLAYER' && !p.isBankrupt);
+  const readyPlayerCount = activeRoomPlayers.filter((p) => Boolean(p.isReady)).length;
+  const isMyPlayerReady = Boolean(myPlayer?.isReady);
+  const isWaitingToStart = gameStatus === 'WAITING';
+  const canRoll =
+    !isWaitingToStart &&
+    isReady &&
+    !isRolling &&
+    !waitingForAction &&
+    !isTurnTransitioning &&
+    !!currentTurnId &&
+    currentTurnId === currentPlayerId;
+
+  const handleToggleReady = () => {
+    if (isSpectator || !isWaitingToStart) return;
+    void socketService.toggleReady(testSessionId, currentPlayerId).then((res) => {
+      if (!res.ok && res.error) {
+        pushEventLog(res.error, 'error');
+      }
+    });
+  };
 
   const isCurrentTurnOffline =
     !isSpectator &&
@@ -2175,6 +2475,221 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
   // Tạm ẩn nút Công cụ test (Dev Tools); đổi thành true khi cần mở lại để kiểm thử
   const showDevToolsButton = false;
 
+  const handleRequestVoteEndGame = () => {
+    setIsCompactRoomMenuOpen(false);
+    if (window.confirm('Bạn muốn đề xuất kết thúc game ngay bây giờ và tính bảng xếp hạng?')) {
+      socketService.voteEndGame(testSessionId, currentPlayerId);
+    }
+  };
+
+  const handleRequestLeaveRoom = () => {
+    setIsCompactRoomMenuOpen(false);
+    if (
+      window.confirm(
+        'Bạn có chắc chắn muốn rời phòng? Nếu ván đang diễn ra, bạn sẽ bị xử thua ngay lập tức!'
+      )
+    ) {
+      localStorage.removeItem('monopoly_active_session');
+      sessionStorage.removeItem('monopoly_session');
+      broadcastTabEvent({ type: 'ROOM_LEFT', sessionId: testSessionId });
+      socketService.leaveRoom(testSessionId, currentPlayerId, () => {
+        window.location.href = '/lobby';
+      });
+    }
+  };
+
+  const renderAssetInventoryBody = (inDrawer = false) => {
+    const filteredProperties = currentPlayerProperties.filter((prop: any) => {
+      const cellDef = boardData.find((c) => c.position === prop.position);
+      if (!cellDef) return false;
+      if (assetFilterTab === 'property') return cellDef.type === 'PROPERTY';
+      if (assetFilterTab === 'other') {
+        return cellDef.type === 'RAILROAD' || cellDef.type === 'UTILITY';
+      }
+      if (assetFilterTab === 'mortgaged') return Boolean(prop.isMortgaged);
+      return true;
+    });
+
+    const filterTabs: Array<{
+      key: 'all' | 'property' | 'other' | 'mortgaged';
+      label: string;
+    }> = [
+      { key: 'all', label: 'Tất cả' },
+      { key: 'property', label: 'Đất' },
+      { key: 'other', label: 'Khác' },
+      { key: 'mortgaged', label: 'Thế chấp' },
+    ];
+
+    return (
+      <>
+        {currentPlayerProperties.length > 0 && (
+          <div className="bg-[#f4f1ea] p-1 rounded-xl grid grid-cols-4 gap-1 mb-2.5 shrink-0 border border-[#e5dfd3]">
+            {filterTabs.map((tab) => {
+              const isActive = assetFilterTab === tab.key;
+              return (
+                <button
+                  key={tab.key}
+                  type="button"
+                  onClick={() => setAssetFilterTab(tab.key)}
+                  className={`py-1 px-1 rounded-lg text-[11px] font-display whitespace-nowrap transition-colors cursor-pointer text-center ${
+                    isActive
+                      ? 'bg-white text-slate-900 font-bold shadow-[0_1px_2px_rgba(15,23,42,0.08)]'
+                      : 'text-slate-500 font-semibold hover:text-slate-800'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        <div className="overflow-y-auto flex-1 min-h-0 flex flex-col gap-2 p-0.5 pr-1.5 custom-scrollbar">
+          {currentPlayerProperties.length === 0 ? (
+            <div className="bg-inset-well border-dashed border-[#c7ba9e] text-slate-500 text-xs text-center py-5 italic rounded-xl font-medium">
+              Chưa sở hữu tài sản nào
+            </div>
+          ) : filteredProperties.length === 0 ? (
+            <div className="bg-inset-well text-slate-500 text-xs text-center py-5 rounded-xl font-medium">
+              Chưa có tài sản nào ở mục này
+            </div>
+          ) : (
+            filteredProperties.map((prop: any) => {
+              const cellDef = boardData.find((c) => c.position === prop.position);
+              if (!cellDef) return null;
+              const isMortgaged = prop.isMortgaged;
+              const hasHouses = prop.houses > 0 || prop.hotels > 0;
+              const isRailroad = cellDef.type === 'RAILROAD';
+              const isUtility = cellDef.type === 'UTILITY';
+              const isWaterUtility =
+                isUtility &&
+                (cellDef.position === 28 ||
+                  String(cellDef.name || '').toLowerCase().includes('nước'));
+              const mortgageValue = Math.floor((cellDef.price || 0) / 2);
+              const unmortgageCost = Math.ceil((mortgageValue * 11) / 10);
+              const isMyTurn = currentTurnId === currentPlayerId;
+              const myRollCount = myPlayer?.rollCount ?? 0;
+              const remainingCooldownRolls =
+                isMortgaged && prop.mortgagedAtRoll !== null && prop.mortgagedAtRoll !== undefined
+                  ? Math.max(0, 2 - (myRollCount - prop.mortgagedAtRoll))
+                  : 0;
+
+              return (
+                <div
+                  key={prop.position}
+                  onMouseEnter={() => setHoveredAssetPos(prop.position)}
+                  onMouseLeave={() =>
+                    setHoveredAssetPos((prev) => (prev === prop.position ? null : prev))
+                  }
+                  onClick={() => {
+                    setHoveredCell(null);
+                    if (inDrawer) setIsAssetDrawerOpen(false);
+                    setInspectedCell(cellDef);
+                  }}
+                  title="Nhấn để xem chi tiết ô đất"
+                  className={`bg-inset-well hover:bg-[#ebe7dd] rounded-xl p-2.5 flex flex-col gap-2 cursor-pointer transition-colors ${
+                    hoveredAssetPos === prop.position
+                      ? '!border-amber-400 ring-1 ring-inset ring-amber-400'
+                      : ''
+                  } ${isMortgaged ? 'opacity-70' : ''}`}
+                >
+                  <div className="flex justify-between items-start gap-2">
+                    <div className="min-w-0">
+                      <div className="text-slate-900 font-bold text-sm leading-tight truncate">
+                        {cellDef.name}
+                      </div>
+                      <div className="text-slate-500 text-xs mt-1 font-medium flex items-center gap-1">
+                        {isMortgaged ? (
+                          <>
+                            <Lock className="w-3.5 h-3.5 text-red-500 shrink-0" />
+                            <span>
+                              {remainingCooldownRolls > 0
+                                ? `Đang thế chấp · chờ ${remainingCooldownRolls} lần đổ`
+                                : 'Đang thế chấp'}
+                            </span>
+                          </>
+                        ) : isRailroad ? (
+                          <>
+                            <TrainFront className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                            <span>Bến xe</span>
+                          </>
+                        ) : isUtility ? (
+                          <>
+                            {isWaterUtility ? (
+                              <Droplets className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                            ) : (
+                              <Zap className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                            )}
+                            <span>Tiện ích</span>
+                          </>
+                        ) : hasHouses ? (
+                          <>
+                            <Home className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                            <span>{prop.houses} Nhà,</span>
+                            <Building2 className="w-3.5 h-3.5 text-amber-700 shrink-0 ml-0.5" />
+                            <span>{prop.hotels} KS</span>
+                          </>
+                        ) : (
+                          <>
+                            <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                            <span>Chưa xây nhà</span>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                    {isMortgaged ? (
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          socketService.unmortgageProperty(testSessionId, currentPlayerId, prop.position);
+                        }}
+                        disabled={myBalance < unmortgageCost || !isMyTurn || remainingCooldownRolls > 0}
+                        title={
+                          remainingCooldownRolls > 0
+                            ? `Cần đổ xúc xắc thêm ${remainingCooldownRolls} lần nữa mới có thể chuộc`
+                            : `Chuộc lại với giá $${unmortgageCost}`
+                        }
+                        className="btn-3d-base btn-3d-emerald text-[11px] py-1.5 px-2.5 shrink-0"
+                      >
+                        {remainingCooldownRolls > 0
+                          ? `CHỜ ${remainingCooldownRolls} LẦN ĐỔ`
+                          : `CHUỘC $${unmortgageCost}`}
+                      </button>
+                    ) : (
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (
+                            hasHouses &&
+                            !window.confirm(
+                              `${cellDef.name} đang có nhà/khách sạn. Thế chấp sẽ dỡ bỏ toàn bộ nhà/khách sạn trên ô này. Bạn có chắc chắn muốn thế chấp?`
+                            )
+                          ) {
+                            return;
+                          }
+                          socketService.mortgageProperty(testSessionId, currentPlayerId, prop.position);
+                        }}
+                        disabled={!isMyTurn}
+                        className="btn-3d-base btn-3d-ruby text-[11px] py-1.5 px-2.5 shrink-0"
+                        title={
+                          hasHouses
+                            ? 'Thế chấp nhận nửa giá (dỡ toàn bộ nhà/khách sạn)'
+                            : 'Thế chấp nhận nửa giá'
+                        }
+                      >
+                        THẾ CHẤP +${mortgageValue}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+      </>
+    );
+  };
+
   return (
     <div className="fixed inset-0 h-dvh w-screen bg-sky-island overflow-hidden flex items-center justify-center text-slate-900 font-sans select-none">
       {/* Drifting Sky Clouds backdrop */}
@@ -2187,9 +2702,19 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
         currentPlayerId={currentPlayerId}
         players={players}
         currentTurnId={currentTurnId}
+        gameStatus={gameStatus}
+        layoutMode={
+          isMobilePortrait
+            ? 'strip'
+            : isMobileLandscape
+              ? 'compact'
+              : isTablet
+                ? 'tablet'
+                : 'desktop'
+        }
         canChangeCharacter={
           !isSpectator &&
-          players.every((p) => (p.rollCount ?? 0) === 0)
+          (isWaitingToStart || players.every((p) => (p.rollCount ?? 0) === 0))
         }
         onChangeCharacter={(nextType) => {
           setPlayers((prev) =>
@@ -2214,21 +2739,32 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
         }}
       />
 
-      {/* 3D Diorama Orbit Scene */}
+      {/* 3D Diorama Orbit Scene (hỗ trợ chuột + cảm ứng 1 ngón xoay + 2 ngón pinch-to-zoom) */}
       <div
         ref={sceneRef}
-        className="diorama-perspective-scene z-10 cursor-grab active:cursor-grabbing"
-        onMouseDown={handleBoardMouseDown}
-        onMouseMove={handleBoardMouseMove}
-        onMouseUp={handleBoardMouseUp}
-        onMouseLeave={handleBoardMouseUp}
+        className="diorama-perspective-scene z-10 cursor-grab active:cursor-grabbing touch-none"
+        onPointerDown={handleBoardPointerDown}
+        onPointerMove={handleBoardPointerMove}
+        onPointerUp={handleBoardPointerUp}
+        onPointerCancel={handleBoardPointerUp}
+        onPointerLeave={(e) => {
+          if (e.pointerType === 'mouse') handleBoardPointerUp(e);
+        }}
         onDoubleClick={() => setZoomLevel(1)}
       >
         {/* 3D Floating Island Block Container */}
         <div
           className="diorama-island-block"
           style={{
-            transform: `translateY(${rotX > 10 ? -24 : -10}px) scale(${boardScale * zoomLevel}) rotateX(${rotX}deg) rotateZ(${rotZ}deg)`,
+            transform: `translateY(${
+              isMobileLandscape
+                ? rotX > 10
+                  ? -12
+                  : -4
+                : rotX > 10
+                  ? -24
+                  : -10
+            }px) scale(${boardScale * zoomLevel}) rotateX(${rotX}deg) rotateZ(${rotZ}deg)`,
             transition: isDraggingBoard ? 'none' : 'transform 0.18s cubic-bezier(0.2, 0.8, 0.2, 1)',
           }}
         >
@@ -2326,562 +2862,778 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
       </div>
 
       {/* Floating 3D Orbit & Zoom Control Bar */}
-      <div className="absolute bottom-5 left-1/2 -translate-x-1/2 z-40 bg-panel-tactile px-3.5 py-2 rounded-2xl flex items-center gap-2">
-        {/* Xoay bàn cờ */}
-        <button
-          onClick={() => setRotZ((prev) => prev - 90)}
-          className="btn-3d-base btn-3d-slate p-2 text-xs rounded-full flex items-center justify-center"
-          title="Xoay trái 90°"
-        >
-          <RotateCcw className="w-3.5 h-3.5 text-slate-700" />
-        </button>
-        <button
-          onClick={() => setRotZ((prev) => prev + 90)}
-          className="btn-3d-base btn-3d-slate p-2 text-xs rounded-full flex items-center justify-center"
-          title="Xoay phải 90°"
-        >
-          <RotateCw className="w-3.5 h-3.5 text-slate-700" />
-        </button>
-
-        <div className="h-5 w-[1.5px] bg-[#d6cbb5] mx-0.5" />
-
-        {/* Phóng to / Thu nhỏ đồng bộ với con lăn chuột */}
-        <button
-          onClick={() => setZoomLevel((prev) => clampZoom(prev - 0.15))}
-          disabled={zoomLevel <= 0.65}
-          className="btn-3d-base btn-3d-slate p-2 text-xs rounded-full flex items-center justify-center"
-          title="Thu nhỏ bàn cờ"
-        >
-          <ZoomOut className="w-3.5 h-3.5 text-slate-700" />
-        </button>
-        <button
-          onClick={() => setZoomLevel(1)}
-          className="px-2 py-1 rounded-xl text-[11px] font-display font-black text-slate-800 hover:bg-[#f3ede0] transition-colors min-w-[46px] text-center cursor-pointer"
-          title="Nhấn để đặt lại 100%"
-        >
-          {Math.round(zoomLevel * 100)}%
-        </button>
-        <button
-          onClick={() => setZoomLevel((prev) => clampZoom(prev + 0.15))}
-          disabled={zoomLevel >= 1.8}
-          className="btn-3d-base btn-3d-slate p-2 text-xs rounded-full flex items-center justify-center"
-          title="Phóng to bàn cờ"
-        >
-          <ZoomIn className="w-3.5 h-3.5 text-slate-700" />
-        </button>
-
-        <div className="h-5 w-[1.5px] bg-[#d6cbb5] mx-0.5" />
-
-        {/* Các góc nhìn nhanh */}
-        <button
-          onClick={() => {
-            setRotX(46);
-            setRotZ(0);
+      {isCompactHud ? (
+        <div
+          className="absolute left-1/2 -translate-x-1/2 z-40 bg-panel-tactile px-2 py-1 rounded-xl flex items-center gap-1"
+          style={{
+            bottom: isMobilePortrait
+              ? 'calc(max(8px, var(--safe-bottom)) + 98px)'
+              : 'max(8px, var(--safe-bottom))',
           }}
-          className={`btn-3d-base px-3 py-1.5 text-[11px] flex items-center gap-1.5 ${
-            rotX === 46 && rotZ === 0 ? 'btn-3d-emerald' : 'btn-3d-slate'
-          }`}
         >
-          <Compass className="w-3.5 h-3.5" /> 3D
-        </button>
-
-        <button
-          onClick={() => {
-            setRotX(50);
-            setRotZ(-35);
-          }}
-          className={`btn-3d-base px-3 py-1.5 text-[11px] flex items-center gap-1.5 ${
-            rotX === 50 && rotZ === -35 ? 'btn-3d-emerald' : 'btn-3d-slate'
-          }`}
-        >
-          <Compass className="w-3.5 h-3.5" /> ISOMETRIC
-        </button>
-
-        <button
-          onClick={() => {
-            setRotX(0);
-            setRotZ(0);
-          }}
-          className={`btn-3d-base px-3 py-1.5 text-[11px] flex items-center gap-1.5 ${
-            rotX === 0 && rotZ === 0 ? 'btn-3d-emerald' : 'btn-3d-slate'
-          }`}
-        >
-          <Eye className="w-3.5 h-3.5" /> TOP-DOWN
-        </button>
-      </div>
-
-      {/* ── Unified Right-Side HUD Column (Không bao giờ đè nhau, luôn tương tác được khi đối thủ mở popup) ── */}
-      <div className="absolute top-5 right-6 bottom-5 w-80 z-[135] flex flex-col gap-3 pointer-events-none">
-        {/* 1. Thanh hành động phòng + Nút Hướng dẫn + Nút Cài đặt + Menu Dev Tools thu gọn */}
-        <div className="flex items-center justify-end gap-1.5 pointer-events-auto relative shrink-0">
-          {showDevToolsButton && (
-            <button
-              onClick={() => setShowDevTools((prev) => !prev)}
-              className={`btn-3d-base p-2 text-xs rounded-2xl ${
-                showDevTools ? 'btn-3d-gold' : 'btn-3d-slate'
-              }`}
-              title="Công cụ test (Dev Tools)"
-            >
-              <Wrench className="w-4 h-4" />
-            </button>
-          )}
-
-          <TutorToggleButton
-            size="hud"
-            isOpen={isTutorialOpen}
-            onToggle={() => {
-              setIsSettingsOpen(false);
-              toggleTutorial();
-            }}
-          />
-
           <button
             type="button"
-            onClick={() => {
-              closeTutorial();
-              setIsSettingsOpen(true);
-            }}
-            aria-label="Cài đặt"
-            title="Cài đặt âm thanh"
-            className="bg-panel-tactile w-9 h-9 rounded-2xl flex items-center justify-center text-slate-800 hover:bg-[#f3ede0] transition-colors cursor-pointer shrink-0"
+            onClick={() => setRotZ((prev) => prev - 90)}
+            className="btn-3d-base btn-3d-slate p-1.5 text-xs rounded-lg flex items-center justify-center"
+            title="Xoay trái 90°"
           >
-            <Settings className="w-4 h-4" />
+            <RotateCcw className="w-3.5 h-3.5 text-slate-700" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setRotZ((prev) => prev + 90)}
+            className="btn-3d-base btn-3d-slate p-1.5 text-xs rounded-lg flex items-center justify-center"
+            title="Xoay phải 90°"
+          >
+            <RotateCw className="w-3.5 h-3.5 text-slate-700" />
+          </button>
+          <button
+            type="button"
+            onClick={cycleCameraPreset}
+            className="btn-3d-base btn-3d-emerald px-2 py-1 text-[10px] rounded-lg flex items-center gap-1"
+            title="Đổi góc nhìn (3D / Isometric / Top-Down)"
+          >
+            <Compass className="w-3 h-3" />
+            <span>{currentCameraPresetLabel}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setZoomLevel(1)}
+            className="px-1.5 py-0.5 rounded-lg text-[10px] font-display font-black text-slate-800 hover:bg-[#f3ede0] transition-colors min-w-[38px] text-center cursor-pointer"
+            title="Nhấn để đặt lại 100% (dùng 2 ngón chụm/tách để zoom)"
+          >
+            {Math.round(zoomLevel * 100)}%
+          </button>
+        </div>
+      ) : (
+        <div
+          className={`absolute ${
+            isTablet ? 'bottom-3 px-2.5 py-1.5 gap-1.5' : 'bottom-5 px-3.5 py-2 gap-2'
+          } left-1/2 -translate-x-1/2 z-40 bg-panel-tactile rounded-2xl flex items-center`}
+        >
+          {/* Xoay bàn cờ */}
+          <button
+            onClick={() => setRotZ((prev) => prev - 90)}
+            className="btn-3d-base btn-3d-slate p-2 text-xs rounded-full flex items-center justify-center"
+            title="Xoay trái 90°"
+          >
+            <RotateCcw className="w-3.5 h-3.5 text-slate-700" />
+          </button>
+          <button
+            onClick={() => setRotZ((prev) => prev + 90)}
+            className="btn-3d-base btn-3d-slate p-2 text-xs rounded-full flex items-center justify-center"
+            title="Xoay phải 90°"
+          >
+            <RotateCw className="w-3.5 h-3.5 text-slate-700" />
           </button>
 
-          {!isSpectator && (
-            <button
-              onClick={() => {
-                if (window.confirm('Bạn muốn đề xuất kết thúc game ngay bây giờ và tính bảng xếp hạng?')) {
-                  socketService.voteEndGame(testSessionId, currentPlayerId);
-                }
-              }}
-              className="btn-3d-base btn-3d-gold py-2 px-3 text-xs flex items-center gap-1.5"
-            >
-              <Flag className="w-3.5 h-3.5 text-white" /> Nghỉ Game
-            </button>
-          )}
+          <div className="h-5 w-[1.5px] bg-[#d6cbb5] mx-0.5" />
+
+          {/* Phóng to / Thu nhỏ đồng bộ với con lăn chuột & cảm ứng 2 ngón */}
+          <button
+            onClick={() => setZoomLevel((prev) => clampZoom(prev - 0.15))}
+            disabled={zoomLevel <= 0.65}
+            className="btn-3d-base btn-3d-slate p-2 text-xs rounded-full flex items-center justify-center"
+            title="Thu nhỏ bàn cờ"
+          >
+            <ZoomOut className="w-3.5 h-3.5 text-slate-700" />
+          </button>
+          <button
+            onClick={() => setZoomLevel(1)}
+            className="px-2 py-1 rounded-xl text-[11px] font-display font-black text-slate-800 hover:bg-[#f3ede0] transition-colors min-w-[46px] text-center cursor-pointer"
+            title="Nhấn để đặt lại 100%"
+          >
+            {Math.round(zoomLevel * 100)}%
+          </button>
+          <button
+            onClick={() => setZoomLevel((prev) => clampZoom(prev + 0.15))}
+            disabled={zoomLevel >= 1.8}
+            className="btn-3d-base btn-3d-slate p-2 text-xs rounded-full flex items-center justify-center"
+            title="Phóng to bàn cờ"
+          >
+            <ZoomIn className="w-3.5 h-3.5 text-slate-700" />
+          </button>
+
+          <div className="h-5 w-[1.5px] bg-[#d6cbb5] mx-0.5" />
+
+          {/* Các góc nhìn nhanh */}
+          <button
+            onClick={() => {
+              setRotX(46);
+              setRotZ(0);
+            }}
+            className={`btn-3d-base ${isTablet ? 'px-2.5' : 'px-3'} py-1.5 text-[11px] flex items-center gap-1.5 ${
+              rotX === 46 && rotZ === 0 ? 'btn-3d-emerald' : 'btn-3d-slate'
+            }`}
+          >
+            <Compass className="w-3.5 h-3.5" /> 3D
+          </button>
 
           <button
             onClick={() => {
-              if (
-                window.confirm(
-                  'Bạn có chắc chắn muốn rời phòng? Nếu ván đang diễn ra, bạn sẽ bị xử thua ngay lập tức!'
-                )
-              ) {
-                localStorage.removeItem('monopoly_active_session');
-                sessionStorage.removeItem('monopoly_session');
-                broadcastTabEvent({ type: 'ROOM_LEFT', sessionId: testSessionId });
-                socketService.leaveRoom(testSessionId, currentPlayerId, () => {
-                  window.location.href = '/lobby';
-                });
-              }
+              setRotX(50);
+              setRotZ(-35);
             }}
-            className="btn-3d-base btn-3d-slate py-2 px-3 text-xs flex items-center gap-1.5"
-          >
-            <LogOut className="w-3.5 h-3.5 text-slate-700" /> Rời Phòng
-          </button>
-
-          {/* Popover Dev Tools thả xuống gọn gàng */}
-          {showDevToolsButton && showDevTools && (
-            <div className="absolute top-12 right-0 w-56 bg-modal-tactile rounded-2xl p-3 flex flex-col gap-2 z-50">
-              <div className="text-[10px] font-extrabold uppercase tracking-widest text-slate-500 px-1">
-                Công cụ kiểm thử
-              </div>
-              <button
-                onClick={() => {
-                  if (currentTurnId) socketService.forceGoToJail(testSessionId, currentTurnId);
-                  setShowDevTools(false);
-                }}
-                className="btn-3d-base btn-3d-slate py-2 px-3 text-xs flex items-center justify-start gap-2 w-full"
-              >
-                <Siren className="w-3.5 h-3.5 text-red-600" /> Test Vào Tù
-              </button>
-              <button
-                onClick={() => {
-                  handleResetGame();
-                  setShowDevTools(false);
-                }}
-                className="btn-3d-base btn-3d-gold py-2 px-3 text-xs flex items-center justify-start gap-2 w-full"
-              >
-                <RotateCcw className="w-3.5 h-3.5 text-amber-950" /> Reset Data
-              </button>
-              <button
-                onClick={() => {
-                  if (confirm('Bạn có chắc muốn xóa phòng này? Tất cả người chơi sẽ bị đuổi ra sảnh.')) {
-                    socketService.deleteRoom(testSessionId);
-                  }
-                }}
-                className="btn-3d-base btn-3d-ruby py-2 px-3 text-xs flex items-center justify-start gap-2 w-full"
-              >
-                <Trash2 className="w-3.5 h-3.5 text-white" /> Xóa Phòng
-              </button>
-            </div>
-          )}
-        </div>
-
-        {/* 2. Bảng Tài sản của bạn (tự co giãn & cuộn bên trong, có thể thu gọn) */}
-        {!isSpectator && (
-          <div
-            className={`bg-panel-tactile rounded-2xl p-4 flex flex-col pointer-events-auto transition-all ${
-              isInventoryOpen && currentPlayerProperties.length > 0 ? 'max-h-[48vh] min-h-0' : 'shrink-0'
+            className={`btn-3d-base ${isTablet ? 'px-2.5' : 'px-3'} py-1.5 text-[11px] flex items-center gap-1.5 ${
+              rotX === 50 && rotZ === -35 ? 'btn-3d-emerald' : 'btn-3d-slate'
             }`}
           >
-            <button
-              onClick={() => setIsInventoryOpen((prev) => !prev)}
-              className={`w-full text-slate-900 font-display font-bold text-base flex justify-between items-center tracking-wide cursor-pointer ${
-                isInventoryOpen ? 'border-b border-[#e8e3d9] pb-2.5 mb-2.5' : ''
-              }`}
-            >
-              <span className="flex items-center gap-1.5">
-                <Briefcase className="w-4 h-4 text-emerald-700" /> TÀI SẢN CỦA BẠN
-              </span>
-              <span className="flex items-center gap-1.5">
-                <span className="bg-emerald-100 text-emerald-800 font-display text-xs px-2.5 py-0.5 rounded-full font-bold">
-                  {currentPlayerProperties.length}
-                </span>
-                {isInventoryOpen ? (
-                  <ChevronUp className="w-4 h-4 text-slate-500" />
-                ) : (
-                  <ChevronDown className="w-4 h-4 text-slate-500" />
-                )}
-              </span>
-            </button>
+            <Compass className="w-3.5 h-3.5" /> {isTablet ? 'ISO' : 'ISOMETRIC'}
+          </button>
 
-            {isInventoryOpen && (() => {
-              const filteredProperties = currentPlayerProperties.filter((prop: any) => {
-                const cellDef = boardData.find((c) => c.position === prop.position);
-                if (!cellDef) return false;
-                if (assetFilterTab === 'property') return cellDef.type === 'PROPERTY';
-                if (assetFilterTab === 'other') {
-                  return cellDef.type === 'RAILROAD' || cellDef.type === 'UTILITY';
-                }
-                if (assetFilterTab === 'mortgaged') return Boolean(prop.isMortgaged);
-                return true;
-              });
+          <button
+            onClick={() => {
+              setRotX(0);
+              setRotZ(0);
+            }}
+            className={`btn-3d-base ${isTablet ? 'px-2.5' : 'px-3'} py-1.5 text-[11px] flex items-center gap-1.5 ${
+              rotX === 0 && rotZ === 0 ? 'btn-3d-emerald' : 'btn-3d-slate'
+            }`}
+          >
+            <Eye className="w-3.5 h-3.5" /> {isTablet ? 'TOP' : 'TOP-DOWN'}
+          </button>
+        </div>
+      )}
 
-              const filterTabs: Array<{
-                key: 'all' | 'property' | 'other' | 'mortgaged';
-                label: string;
-              }> = [
-                { key: 'all', label: 'Tất cả' },
-                { key: 'property', label: 'Đất' },
-                { key: 'other', label: 'Khác' },
-                { key: 'mortgaged', label: 'Thế chấp' },
-              ];
-
-              return (
-                <>
-                  {currentPlayerProperties.length > 0 && (
-                    <div className="bg-[#f4f1ea] p-1 rounded-xl grid grid-cols-4 gap-1 mb-2.5 shrink-0 border border-[#e5dfd3]">
-                      {filterTabs.map((tab) => {
-                        const isActive = assetFilterTab === tab.key;
-                        return (
-                          <button
-                            key={tab.key}
-                            type="button"
-                            onClick={() => setAssetFilterTab(tab.key)}
-                            className={`py-1 px-1 rounded-lg text-[11px] font-display whitespace-nowrap transition-colors cursor-pointer text-center ${
-                              isActive
-                                ? 'bg-white text-slate-900 font-bold shadow-[0_1px_2px_rgba(15,23,42,0.08)]'
-                                : 'text-slate-500 font-semibold hover:text-slate-800'
-                            }`}
-                          >
-                            {tab.label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-
-                  <div className="overflow-y-auto flex-1 flex flex-col gap-2.5 p-0.5 pr-1.5 custom-scrollbar">
-                    {currentPlayerProperties.length === 0 ? (
-                      <div className="bg-inset-well border-dashed border-[#c7ba9e] text-slate-500 text-xs text-center py-5 italic rounded-xl font-medium">
-                        Chưa sở hữu tài sản nào
-                      </div>
-                    ) : filteredProperties.length === 0 ? (
-                      <div className="bg-inset-well text-slate-500 text-xs text-center py-5 rounded-xl font-medium">
-                        Chưa có tài sản nào ở mục này
-                      </div>
-                    ) : (
-                      filteredProperties.map((prop: any) => {
-                        const cellDef = boardData.find((c) => c.position === prop.position);
-                        if (!cellDef) return null;
-                        const isMortgaged = prop.isMortgaged;
-                        const hasHouses = prop.houses > 0 || prop.hotels > 0;
-                        const isRailroad = cellDef.type === 'RAILROAD';
-                        const isUtility = cellDef.type === 'UTILITY';
-                        const isWaterUtility =
-                          isUtility &&
-                          (cellDef.position === 28 ||
-                            String(cellDef.name || '').toLowerCase().includes('nước'));
-                        const mortgageValue = Math.floor((cellDef.price || 0) / 2);
-                        const unmortgageCost = Math.ceil((mortgageValue * 11) / 10);
-                        const isMyTurn = currentTurnId === currentPlayerId;
-                        const myRollCount = myPlayer?.rollCount ?? 0;
-                        const remainingCooldownRolls =
-                          isMortgaged && prop.mortgagedAtRoll !== null && prop.mortgagedAtRoll !== undefined
-                            ? Math.max(0, 2 - (myRollCount - prop.mortgagedAtRoll))
-                            : 0;
-
-                        return (
-                          <div
-                            key={prop.position}
-                            onMouseEnter={() => setHoveredAssetPos(prop.position)}
-                            onMouseLeave={() =>
-                              setHoveredAssetPos((prev) => (prev === prop.position ? null : prev))
-                            }
-                            onClick={() => {
-                              setHoveredCell(null);
-                              setInspectedCell(cellDef);
-                            }}
-                            title="Nhấn để xem chi tiết ô đất"
-                            className={`bg-inset-well hover:bg-[#ebe7dd] rounded-xl p-3 flex flex-col gap-2 cursor-pointer transition-colors ${
-                              hoveredAssetPos === prop.position ? '!border-amber-400 ring-1 ring-inset ring-amber-400' : ''
-                            } ${
-                              isMortgaged ? 'opacity-70' : ''
-                            }`}
-                          >
-                            <div className="flex justify-between items-start gap-2">
-                              <div className="min-w-0">
-                                <div className="text-slate-900 font-bold text-sm leading-tight truncate">
-                                  {cellDef.name}
-                                </div>
-                                <div className="text-slate-500 text-xs mt-1 font-medium flex items-center gap-1">
-                                  {isMortgaged ? (
-                                    <>
-                                      <Lock className="w-3.5 h-3.5 text-red-500 shrink-0" />
-                                      <span>
-                                        {remainingCooldownRolls > 0
-                                          ? `Đang thế chấp · chờ ${remainingCooldownRolls} lần đổ`
-                                          : 'Đang thế chấp'}
-                                      </span>
-                                    </>
-                                  ) : isRailroad ? (
-                                    <>
-                                      <TrainFront className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                                      <span>Bến xe</span>
-                                    </>
-                                  ) : isUtility ? (
-                                    <>
-                                      {isWaterUtility ? (
-                                        <Droplets className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                                      ) : (
-                                        <Zap className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                                      )}
-                                      <span>Tiện ích</span>
-                                    </>
-                                  ) : hasHouses ? (
-                                    <>
-                                      <Home className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
-                                      <span>{prop.houses} Nhà,</span>
-                                      <Building2 className="w-3.5 h-3.5 text-amber-700 shrink-0 ml-0.5" />
-                                      <span>{prop.hotels} KS</span>
-                                    </>
-                                  ) : (
-                                    <>
-                                      <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                                      <span>Chưa xây nhà</span>
-                                    </>
-                                  )}
-                                </div>
-                              </div>
-                              {isMortgaged ? (
-                                <button
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    socketService.unmortgageProperty(testSessionId, currentPlayerId, prop.position);
-                                  }}
-                                  disabled={myBalance < unmortgageCost || !isMyTurn || remainingCooldownRolls > 0}
-                                  title={
-                                    remainingCooldownRolls > 0
-                                      ? `Cần đổ xúc xắc thêm ${remainingCooldownRolls} lần nữa mới có thể chuộc`
-                                      : `Chuộc lại với giá $${unmortgageCost}`
-                                  }
-                                  className="btn-3d-base btn-3d-emerald text-[11px] py-1.5 px-2.5 shrink-0"
-                                >
-                                  {remainingCooldownRolls > 0
-                                    ? `CHỜ ${remainingCooldownRolls} LẦN ĐỔ`
-                                    : `CHUỘC $${unmortgageCost}`}
-                                </button>
-                              ) : (
-                                <button
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    if (
-                                      hasHouses &&
-                                      !window.confirm(
-                                        `${cellDef.name} đang có nhà/khách sạn. Thế chấp sẽ dỡ bỏ toàn bộ nhà/khách sạn trên ô này. Bạn có chắc chắn muốn thế chấp?`
-                                      )
-                                    ) {
-                                      return;
-                                    }
-                                    socketService.mortgageProperty(testSessionId, currentPlayerId, prop.position);
-                                  }}
-                                  disabled={!isMyTurn}
-                                  className="btn-3d-base btn-3d-ruby text-[11px] py-1.5 px-2.5 shrink-0"
-                                  title={
-                                    hasHouses
-                                      ? 'Thế chấp nhận nửa giá (dỡ toàn bộ nhà/khách sạn)'
-                                      : 'Thế chấp nhận nửa giá'
-                                  }
-                                >
-                                  THẾ CHẤP +${mortgageValue}
-                                </button>
-                              )}
-                            </div>
-                          </div>
-                        );
-                      })
-                    )}
-                  </div>
-                </>
-              );
-            })()}
-          </div>
-        )}
-
-        {/* Đẩy cụm hành động xuống đáy cột */}
-        <div className="flex-1" />
-
-        {/* 3. Khối trạng thái lượt + Số dư của bạn + Nút Lắc Xúc Xắc */}
-        <div className="flex flex-col gap-2.5 pointer-events-auto shrink-0">
-          {/* Menu tương tác xã hội (Dán bùa & Ném đồ) ngay phía trên panel Số dư — không bị tắt khi đối thủ mở popup */}
-          {!isSpectator && !isMyBlockingModalVisible && !isGameOver && (
-            <SocialInteractionBar
-              mode={interactionMode}
-              selectedItem={selectedThrowItem}
-              players={players}
-              currentPlayerId={currentPlayerId}
-              isMyTurn={currentTurnId === currentPlayerId}
-              hasUsedTalismanThisTurn={hasUsedTalismanThisTurn}
-              isThrowCoolingDown={isThrowCoolingDown}
-              throwCooldownCycleKey={throwCooldownCycleKey}
-              feedbackMsg={interactionFeedback}
-              onToggleMode={(nextMode) => setInteractionMode(nextMode)}
-              onSelectItem={(item) => setSelectedThrowItem(item)}
-              onThrowAtTarget={(targetId) => {
-                void handleThrowItemAtTarget(targetId);
-              }}
-            />
-          )}
-          <div className="bg-panel-tactile rounded-2xl px-4 py-3.5 flex items-center justify-between text-slate-900">
-            <div className="min-w-0">
-              <div
-                className={`font-bold text-[11px] uppercase tracking-wider truncate ${
-                  currentTurnId === currentPlayerId
-                    ? 'text-emerald-700'
-                    : 'text-slate-500'
+      {/* ── Compact Mobile HUD (Phone nằm ngang & Phone dọc dự phòng) vs Desktop/Tablet Column ── */}
+      {isCompactHud ? (
+        <>
+          {/* 1. Cụm nút tiện ích góc trên phải: Tài sản (ngăn kéo) + Hướng dẫn + Cài đặt + Menu phòng */}
+          <div
+            className="absolute z-[138] flex items-center gap-1 pointer-events-auto"
+            style={{
+              top: 'max(8px, var(--safe-top))',
+              right: 'max(8px, var(--safe-right))',
+            }}
+          >
+            {!isSpectator && (
+              <button
+                type="button"
+                onClick={() => {
+                  setIsCompactRoomMenuOpen(false);
+                  setIsAssetDrawerOpen((prev) => !prev);
+                }}
+                aria-label="Mở danh sách tài sản"
+                title="Tài sản của bạn"
+                className={`bg-panel-tactile h-8 px-2 rounded-xl flex items-center gap-1 text-[11px] font-display font-bold cursor-pointer transition-colors ${
+                  isAssetDrawerOpen
+                    ? '!bg-emerald-50 !border-emerald-500 text-emerald-900'
+                    : 'text-slate-800 hover:bg-[#f3ede0]'
                 }`}
               >
-                {currentTurnName
-                  ? currentTurnId === currentPlayerId
-                    ? 'Lượt của bạn'
-                    : `Lượt: ${currentTurnName}`
-                  : 'Đang chờ...'}
-              </div>
-              {waitingForAction && (
-                <div className="text-amber-700 text-[11px] font-bold mt-1 uppercase tracking-wider flex items-center gap-1">
-                  <Clock className="w-3 h-3" /> Chờ hành động
-                </div>
-              )}
-            </div>
+                <Briefcase className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                <span className="bg-emerald-100 text-emerald-800 px-1.5 py-0.5 rounded-full text-[10px] font-extrabold leading-none">
+                  {currentPlayerProperties.length}
+                </span>
+              </button>
+            )}
 
-            <div className="text-right shrink-0 pl-2">
-              <div className="text-[10px] font-extrabold uppercase tracking-widest text-slate-400">
-                Số dư
-              </div>
-              <AnimatedBalance
-                balance={myBalance}
-                ready={!!myPlayer}
-                paused={hasBlockingModal}
-                flushGainSignal={goFlushSignal}
-              />
+            <TutorToggleButton
+              compact
+              isOpen={isTutorialOpen}
+              onToggle={() => {
+                setIsSettingsOpen(false);
+                setIsCompactRoomMenuOpen(false);
+                toggleTutorial();
+              }}
+            />
+
+            <button
+              type="button"
+              onClick={() => {
+                closeTutorial();
+                setIsCompactRoomMenuOpen(false);
+                setIsSettingsOpen(true);
+              }}
+              aria-label="Cài đặt"
+              title="Cài đặt âm thanh"
+              className="bg-panel-tactile w-8 h-8 rounded-xl flex items-center justify-center text-slate-800 hover:bg-[#f3ede0] transition-colors cursor-pointer shrink-0"
+            >
+              <Settings className="w-4 h-4" />
+            </button>
+
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setIsCompactRoomMenuOpen((prev) => !prev)}
+                aria-label="Tùy chọn phòng"
+                title="Nghỉ game / Rời phòng"
+                className={`bg-panel-tactile w-8 h-8 rounded-xl flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
+                  isCompactRoomMenuOpen
+                    ? '!bg-amber-100 !border-amber-400 text-amber-950'
+                    : 'text-slate-800 hover:bg-[#f3ede0]'
+                }`}
+              >
+                <MoreHorizontal className="w-4 h-4" />
+              </button>
+
+              {isCompactRoomMenuOpen && (
+                <>
+                  <div
+                    className="fixed inset-0 z-40"
+                    onClick={() => setIsCompactRoomMenuOpen(false)}
+                    aria-hidden="true"
+                  />
+                  <div className="absolute top-9 right-0 z-50 w-40 bg-modal-tactile rounded-xl p-1.5 flex flex-col gap-1.5 shadow-xl">
+                    {!isSpectator && (
+                      <button
+                        type="button"
+                        onClick={handleRequestVoteEndGame}
+                        className="btn-3d-base btn-3d-gold py-2 px-2.5 text-xs flex items-center justify-start gap-1.5 w-full"
+                      >
+                        <Flag className="w-3.5 h-3.5 text-amber-950 shrink-0" />
+                        <span>Nghỉ Game</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={handleRequestLeaveRoom}
+                      className="btn-3d-base btn-3d-slate py-2 px-2.5 text-xs flex items-center justify-start gap-1.5 w-full"
+                    >
+                      <LogOut className="w-3.5 h-3.5 text-slate-700 shrink-0" />
+                      <span>Rời Phòng</span>
+                    </button>
+                  </div>
+                </>
+              )}
             </div>
           </div>
 
-          {!isSpectator && currentTurnId === currentPlayerId && myBalance < 0 && (
-            <button
-              onClick={() => {
-                if (
-                  window.confirm(
-                    'Bạn có chắc chắn muốn Tuyên bố Phá sản? Tất cả tài sản của bạn sẽ bị mất trắng.'
-                  )
-                ) {
-                  socketService.declareBankruptcy(testSessionId, currentPlayerId);
-                }
-              }}
-              className="btn-3d-base btn-3d-ruby w-full py-3.5 text-base animate-pulse flex items-center justify-center gap-2"
-            >
-              <Flame className="w-5 h-5 text-white" /> TUYÊN BỐ PHÁ SẢN
-            </button>
+          {/* 2. Ngăn kéo Tài sản trượt từ mép phải khi bấm nút Tài sản */}
+          {!isSpectator && isAssetDrawerOpen && (
+            <>
+              <div
+                className="fixed inset-0 bg-slate-950/30 z-[146]"
+                onClick={() => setIsAssetDrawerOpen(false)}
+                aria-hidden="true"
+              />
+              <div
+                className="fixed z-[147] bg-panel-tactile rounded-2xl p-3 flex flex-col shadow-2xl animate-toast-pop"
+                style={{
+                  top: 'max(8px, var(--safe-top))',
+                  right: 'max(8px, var(--safe-right))',
+                  bottom: 'max(8px, var(--safe-bottom))',
+                  width: 'min(304px, calc(100vw - 20px))',
+                }}
+              >
+                <div className="flex items-center justify-between gap-2 border-b border-[#e8e3d9] pb-2 mb-2 shrink-0">
+                  <span className="font-display font-bold text-sm text-slate-900 flex items-center gap-1.5">
+                    <Briefcase className="w-4 h-4 text-emerald-700" />
+                    <span>TÀI SẢN CỦA BẠN</span>
+                    <span className="bg-emerald-100 text-emerald-800 font-display text-xs px-2 py-0.5 rounded-full font-bold">
+                      {currentPlayerProperties.length}
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setIsAssetDrawerOpen(false)}
+                    className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-600 hover:bg-[#efe7d6] hover:text-slate-900 cursor-pointer"
+                    title="Đóng danh sách tài sản"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+                {renderAssetInventoryBody(true)}
+              </div>
+            </>
           )}
 
-          {isCurrentTurnOffline && (
-            <div className="bg-panel-active rounded-2xl p-3 flex flex-col gap-2">
-              <div className="text-xs font-extrabold text-amber-900 flex items-center justify-between gap-2">
-                <span className="truncate">{currentTurnName || 'Đối thủ'} đang OFFLINE</span>
-                <span className="text-[11px] font-black text-amber-700 shrink-0">
-                  {offlineSkipRemainingSec > 0 ? `Chờ ${offlineSkipRemainingSec}s` : 'Sẵn sàng'}
-                </span>
+          {/* 3. Cụm thao tác cốt lõi góc dưới phải: Dán bùa/Ném đồ + Số dư + Lắc xúc xắc */}
+          <div
+            className="absolute z-[135] w-[176px] flex flex-col gap-1.5 pointer-events-auto"
+            style={{
+              bottom: 'max(8px, var(--safe-bottom))',
+              right: 'max(8px, var(--safe-right))',
+            }}
+          >
+            {!isSpectator && !isMyBlockingModalVisible && !isGameOver && (
+              <SocialInteractionBar
+                compact
+                mode={interactionMode}
+                selectedItem={selectedThrowItem}
+                players={players}
+                currentPlayerId={currentPlayerId}
+                isMyTurn={currentTurnId === currentPlayerId}
+                hasUsedTalismanThisTurn={hasUsedTalismanThisTurn}
+                isThrowCoolingDown={isThrowCoolingDown}
+                throwCooldownCycleKey={throwCooldownCycleKey}
+                feedbackMsg={interactionFeedback}
+                onToggleMode={(nextMode) => setInteractionMode(nextMode)}
+                onSelectItem={(item) => setSelectedThrowItem(item)}
+                onThrowAtTarget={(targetId) => {
+                  void handleThrowItemAtTarget(targetId);
+                }}
+              />
+            )}
+
+            <div className="bg-panel-tactile rounded-xl px-2.5 py-1.5 flex items-center justify-between gap-1.5 text-slate-900">
+              <div className="min-w-0">
+                <div
+                  className={`font-bold text-[9px] uppercase tracking-wider truncate leading-tight ${
+                    isWaitingToStart
+                      ? 'text-amber-700'
+                      : currentTurnId === currentPlayerId
+                        ? 'text-emerald-700'
+                        : 'text-slate-500'
+                  }`}
+                >
+                  {isWaitingToStart
+                    ? `Sẵn sàng: ${readyPlayerCount}/${activeRoomPlayers.length}`
+                    : currentTurnName
+                      ? currentTurnId === currentPlayerId
+                        ? 'Lượt bạn'
+                        : currentTurnName
+                      : 'Đang chờ'}
+                </div>
+                {isWaitingToStart && activeRoomPlayers.length < 2 && (
+                  <div className="text-slate-500 text-[9px] font-bold leading-tight truncate">
+                    Cần ≥ 2 người
+                  </div>
+                )}
+                {!isWaitingToStart && waitingForAction && (
+                  <div className="text-amber-700 text-[9px] font-bold uppercase leading-tight flex items-center gap-0.5">
+                    <Clock className="w-2.5 h-2.5 shrink-0" /> Chờ xử lý
+                  </div>
+                )}
               </div>
+
+              <div className="text-right shrink-0">
+                <AnimatedBalance
+                  balance={myBalance}
+                  ready={!!myPlayer}
+                  paused={hasBlockingModal}
+                  flushGainSignal={goFlushSignal}
+                />
+              </div>
+            </div>
+
+            {!isSpectator && currentTurnId === currentPlayerId && myBalance < 0 && (
               <button
-                onClick={() => socketService.skipOfflineTurn(testSessionId, currentPlayerId)}
-                disabled={offlineSkipRemainingSec > 0}
-                className="btn-3d-base btn-3d-gold w-full py-2.5 text-xs"
+                onClick={() => {
+                  if (
+                    window.confirm(
+                      'Bạn có chắc chắn muốn Tuyên bố Phá sản? Tất cả tài sản của bạn sẽ bị mất trắng.'
+                    )
+                  ) {
+                    socketService.declareBankruptcy(testSessionId, currentPlayerId);
+                  }
+                }}
+                className="btn-3d-base btn-3d-ruby w-full py-2 text-xs animate-pulse flex items-center justify-center gap-1.5 rounded-xl"
               >
-                {offlineSkipRemainingSec > 0
-                  ? `BỎ QUA LƯỢT SAU ${offlineSkipRemainingSec}S`
-                  : 'BỎ QUA LƯỢT NGƯỜI OFFLINE'}
+                <Flame className="w-4 h-4 text-white" /> PHÁ SẢN
               </button>
+            )}
+
+            {isCurrentTurnOffline && (
+              <div className="bg-panel-active rounded-xl p-2 flex flex-col gap-1">
+                <div className="text-[10px] font-extrabold text-amber-900 flex items-center justify-between gap-1">
+                  <span className="truncate">{currentTurnName || 'Đối thủ'} OFF</span>
+                  <span className="text-[10px] font-black text-amber-700 shrink-0">
+                    {offlineSkipRemainingSec > 0 ? `${offlineSkipRemainingSec}s` : 'Sẵn sàng'}
+                  </span>
+                </div>
+                <button
+                  onClick={() => socketService.skipOfflineTurn(testSessionId, currentPlayerId)}
+                  disabled={offlineSkipRemainingSec > 0}
+                  className="btn-3d-base btn-3d-gold w-full py-1.5 text-[10px] rounded-lg"
+                >
+                  {offlineSkipRemainingSec > 0
+                    ? `BỎ QUA SAU ${offlineSkipRemainingSec}S`
+                    : 'BỎ QUA LƯỢT OFF'}
+                </button>
+              </div>
+            )}
+
+            {isWaitingToStart && !isSpectator ? (
+              <button
+                type="button"
+                onClick={handleToggleReady}
+                className={`btn-3d-base w-full py-2.5 px-2 text-xs tracking-wide flex items-center justify-center gap-1.5 rounded-xl ${
+                  isMyPlayerReady ? 'btn-3d-gold' : 'btn-3d-emerald'
+                }`}
+              >
+                <Check className="w-4 h-4 shrink-0" />
+                <span className="truncate">
+                  {isMyPlayerReady ? 'HỦY SẴN SÀNG' : 'SẴN SÀNG'}
+                </span>
+              </button>
+            ) : isModalMinimized && activeMinimizableModal ? (
+              <button
+                type="button"
+                onClick={() => setIsModalMinimized(false)}
+                className="btn-3d-base btn-3d-gold w-full py-2.5 px-2.5 text-xs tracking-wide flex items-center justify-center gap-1.5 rounded-xl"
+              >
+                <Maximize2 className="w-4 h-4 shrink-0" />
+                <span className="truncate">
+                  MỞ LẠI: {activeMinimizableModal.label.toUpperCase()}
+                </span>
+              </button>
+            ) : !isSpectator ? (
+              <button
+                onClick={handleRollDice}
+                disabled={!canRoll || (currentTurnId === currentPlayerId && myBalance < 0)}
+                className={`btn-3d-base w-full py-2.5 px-2 text-xs tracking-wide flex items-center justify-center gap-1.5 rounded-xl ${
+                  !canRoll || (currentTurnId === currentPlayerId && myBalance < 0)
+                    ? 'btn-3d-disabled'
+                    : 'btn-3d-emerald'
+                }`}
+              >
+                {currentTurnId !== currentPlayerId ? (
+                  <>
+                    <Clock className="w-4 h-4 shrink-0" />
+                    <span className="truncate">
+                      ĐỢI {currentTurnName ? currentTurnName.toUpperCase() : 'LƯỢT'}...
+                    </span>
+                  </>
+                ) : isTurnTransitioning ? (
+                  <>
+                    <Clock className="w-4 h-4 shrink-0" /> CHUYỂN LƯỢT...
+                  </>
+                ) : isRolling ? (
+                  <>
+                    <Dices className="w-4 h-4 text-white animate-spin shrink-0" /> ĐANG LẮC...
+                  </>
+                ) : waitingForAction ? (
+                  <>
+                    <Clock className="w-4 h-4 shrink-0" /> CHỜ QUYẾT ĐỊNH
+                  </>
+                ) : myBalance < 0 ? (
+                  <>
+                    <AlertTriangle className="w-4 h-4 shrink-0" /> TRẢ NỢ / PHÁ SẢN
+                  </>
+                ) : (
+                  <>
+                    <Dices className="w-4 h-4 text-white shrink-0" /> LẮC XÚC XẮC
+                  </>
+                )}
+              </button>
+            ) : null}
+          </div>
+        </>
+      ) : (
+        <div
+          className={`absolute ${
+            isTablet
+              ? vpWidth >= vpHeight
+                ? 'top-3 right-3 bottom-3 w-64 gap-2'
+                : 'top-3 right-3 bottom-3 w-60 gap-2'
+              : 'top-5 right-6 bottom-5 w-80 gap-3'
+          } z-[135] flex flex-col pointer-events-none`}
+        >
+          {/* 1. Thanh hành động phòng + Nút Hướng dẫn + Nút Cài đặt + Menu Dev Tools thu gọn */}
+          <div className="flex items-center justify-end gap-1.5 pointer-events-auto relative shrink-0 flex-wrap">
+            {showDevToolsButton && (
+              <button
+                onClick={() => setShowDevTools((prev) => !prev)}
+                className={`btn-3d-base p-2 text-xs rounded-2xl ${
+                  showDevTools ? 'btn-3d-gold' : 'btn-3d-slate'
+                }`}
+                title="Công cụ test (Dev Tools)"
+              >
+                <Wrench className="w-4 h-4" />
+              </button>
+            )}
+
+            <TutorToggleButton
+              size="hud"
+              compact={isTablet}
+              isOpen={isTutorialOpen}
+              onToggle={() => {
+                setIsSettingsOpen(false);
+                toggleTutorial();
+              }}
+            />
+
+            <button
+              type="button"
+              onClick={() => {
+                closeTutorial();
+                setIsSettingsOpen(true);
+              }}
+              aria-label="Cài đặt"
+              title="Cài đặt âm thanh"
+              className="bg-panel-tactile w-9 h-9 rounded-2xl flex items-center justify-center text-slate-800 hover:bg-[#f3ede0] transition-colors cursor-pointer shrink-0"
+            >
+              <Settings className="w-4 h-4" />
+            </button>
+
+            {!isSpectator && (
+              <button
+                onClick={handleRequestVoteEndGame}
+                className={`btn-3d-base btn-3d-gold py-2 ${
+                  isTablet ? 'px-2.5 text-[11px]' : 'px-3 text-xs'
+                } flex items-center gap-1.5`}
+              >
+                <Flag className="w-3.5 h-3.5 text-white" /> Nghỉ Game
+              </button>
+            )}
+
+            <button
+              onClick={handleRequestLeaveRoom}
+              className={`btn-3d-base btn-3d-slate py-2 ${
+                isTablet ? 'px-2.5 text-[11px]' : 'px-3 text-xs'
+              } flex items-center gap-1.5`}
+            >
+              <LogOut className="w-3.5 h-3.5 text-slate-700" /> Rời Phòng
+            </button>
+
+            {/* Popover Dev Tools thả xuống gọn gàng */}
+            {showDevToolsButton && showDevTools && (
+              <div className="absolute top-12 right-0 w-56 bg-modal-tactile rounded-2xl p-3 flex flex-col gap-2 z-50">
+                <div className="text-[10px] font-extrabold uppercase tracking-widest text-slate-500 px-1">
+                  Công cụ kiểm thử
+                </div>
+                <button
+                  onClick={() => {
+                    if (currentTurnId) socketService.forceGoToJail(testSessionId, currentTurnId);
+                    setShowDevTools(false);
+                  }}
+                  className="btn-3d-base btn-3d-slate py-2 px-3 text-xs flex items-center justify-start gap-2 w-full"
+                >
+                  <Siren className="w-3.5 h-3.5 text-red-600" /> Test Vào Tù
+                </button>
+                <button
+                  onClick={() => {
+                    handleResetGame();
+                    setShowDevTools(false);
+                  }}
+                  className="btn-3d-base btn-3d-gold py-2 px-3 text-xs flex items-center justify-start gap-2 w-full"
+                >
+                  <RotateCcw className="w-3.5 h-3.5 text-amber-950" /> Reset Data
+                </button>
+                <button
+                  onClick={() => {
+                    if (confirm('Bạn có chắc muốn xóa phòng này? Tất cả người chơi sẽ bị đuổi ra sảnh.')) {
+                      socketService.deleteRoom(testSessionId);
+                    }
+                  }}
+                  className="btn-3d-base btn-3d-ruby py-2 px-3 text-xs flex items-center justify-start gap-2 w-full"
+                >
+                  <Trash2 className="w-3.5 h-3.5 text-white" /> Xóa Phòng
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* 2. Bảng Tài sản của bạn (tự co giãn & cuộn bên trong, có thể thu gọn) */}
+          {!isSpectator && (
+            <div
+              className={`bg-panel-tactile rounded-2xl ${
+                isTablet ? 'p-3' : 'p-4'
+              } flex flex-col pointer-events-auto transition-all ${
+                isInventoryOpen && currentPlayerProperties.length > 0
+                  ? isTablet
+                    ? 'max-h-[38vh] min-h-0'
+                    : 'max-h-[48vh] min-h-0'
+                  : 'shrink-0'
+              }`}
+            >
+              <button
+                onClick={() => setIsInventoryOpen((prev) => !prev)}
+                className={`w-full text-slate-900 font-display font-bold ${
+                  isTablet ? 'text-sm' : 'text-base'
+                } flex justify-between items-center tracking-wide cursor-pointer ${
+                  isInventoryOpen ? 'border-b border-[#e8e3d9] pb-2.5 mb-2.5' : ''
+                }`}
+              >
+                <span className="flex items-center gap-1.5">
+                  <Briefcase className="w-4 h-4 text-emerald-700" /> TÀI SẢN CỦA BẠN
+                </span>
+                <span className="flex items-center gap-1.5">
+                  <span className="bg-emerald-100 text-emerald-800 font-display text-xs px-2.5 py-0.5 rounded-full font-bold">
+                    {currentPlayerProperties.length}
+                  </span>
+                  {isInventoryOpen ? (
+                    <ChevronUp className="w-4 h-4 text-slate-500" />
+                  ) : (
+                    <ChevronDown className="w-4 h-4 text-slate-500" />
+                  )}
+                </span>
+              </button>
+
+              {isInventoryOpen && renderAssetInventoryBody(false)}
             </div>
           )}
 
-          {isModalMinimized && activeMinimizableModal ? (
-            <button
-              type="button"
-              onClick={() => setIsModalMinimized(false)}
-              className="btn-3d-base btn-3d-gold w-full py-4 px-4 text-sm tracking-wider flex items-center justify-center gap-2"
+          {/* Đẩy cụm hành động xuống đáy cột */}
+          <div className="flex-1" />
+
+          {/* 3. Khối trạng thái lượt + Số dư của bạn + Nút Lắc Xúc Xắc */}
+          <div className="flex flex-col gap-2.5 pointer-events-auto shrink-0">
+            {/* Menu tương tác xã hội (Dán bùa & Ném đồ) ngay phía trên panel Số dư — không bị tắt khi đối thủ mở popup */}
+            {!isSpectator && !isMyBlockingModalVisible && !isGameOver && (
+              <SocialInteractionBar
+                mode={interactionMode}
+                selectedItem={selectedThrowItem}
+                players={players}
+                currentPlayerId={currentPlayerId}
+                isMyTurn={currentTurnId === currentPlayerId}
+                hasUsedTalismanThisTurn={hasUsedTalismanThisTurn}
+                isThrowCoolingDown={isThrowCoolingDown}
+                throwCooldownCycleKey={throwCooldownCycleKey}
+                feedbackMsg={interactionFeedback}
+                onToggleMode={(nextMode) => setInteractionMode(nextMode)}
+                onSelectItem={(item) => setSelectedThrowItem(item)}
+                onThrowAtTarget={(targetId) => {
+                  void handleThrowItemAtTarget(targetId);
+                }}
+              />
+            )}
+            <div
+              className={`bg-panel-tactile rounded-2xl ${
+                isTablet ? 'px-3 py-2.5' : 'px-4 py-3.5'
+              } flex items-center justify-between text-slate-900`}
             >
-              <Maximize2 className="w-5 h-5 shrink-0" />
-              <span className="truncate">
-                MỞ LẠI: {activeMinimizableModal.label.toUpperCase()}
-              </span>
-            </button>
-          ) : !isSpectator ? (
-            <button
-              onClick={handleRollDice}
-              disabled={!canRoll || (currentTurnId === currentPlayerId && myBalance < 0)}
-              className={`btn-3d-base w-full py-4 text-lg tracking-wider flex items-center justify-center gap-2 ${
-                !canRoll || (currentTurnId === currentPlayerId && myBalance < 0)
-                  ? 'btn-3d-disabled'
-                  : 'btn-3d-emerald'
-              }`}
-            >
-              {currentTurnId !== currentPlayerId ? (
-                <>
-                  <Clock className="w-5 h-5" /> ĐỢI {currentTurnName ? currentTurnName.toUpperCase() : 'ĐỐI THỦ'}...
-                </>
-              ) : isRolling ? (
-                <>
-                  <Dices className="w-5 h-5 text-white animate-spin" /> ĐANG LẮC...
-                </>
-              ) : waitingForAction ? (
-                <>
-                  <Clock className="w-5 h-5" /> CHỜ QUYẾT ĐỊNH
-                </>
-              ) : myBalance < 0 ? (
-                <>
-                  <AlertTriangle className="w-5 h-5" /> TRẢ NỢ / PHÁ SẢN
-                </>
-              ) : (
-                <>
-                  <Dices className="w-6 h-6 text-white" /> LẮC XÚC XẮC
-                </>
-              )}
-            </button>
-          ) : null}
+              <div className="min-w-0">
+                <div
+                  className={`font-bold text-[11px] uppercase tracking-wider truncate ${
+                    isWaitingToStart
+                      ? 'text-amber-700'
+                      : currentTurnId === currentPlayerId
+                        ? 'text-emerald-700'
+                        : 'text-slate-500'
+                  }`}
+                >
+                  {isWaitingToStart
+                    ? `Sẵn sàng: ${readyPlayerCount}/${activeRoomPlayers.length}`
+                    : currentTurnName
+                      ? currentTurnId === currentPlayerId
+                        ? 'Lượt của bạn'
+                        : `Lượt: ${currentTurnName}`
+                      : 'Đang chờ...'}
+                </div>
+                {isWaitingToStart && activeRoomPlayers.length < 2 && (
+                  <div className="text-slate-500 text-[10px] font-bold mt-1">
+                    Cần tối thiểu 2 người chơi
+                  </div>
+                )}
+                {!isWaitingToStart && waitingForAction && (
+                  <div className="text-amber-700 text-[11px] font-bold mt-1 uppercase tracking-wider flex items-center gap-1">
+                    <Clock className="w-3 h-3" /> Chờ hành động
+                  </div>
+                )}
+              </div>
+
+              <div className="text-right shrink-0 pl-2">
+                <div className="text-[10px] font-extrabold uppercase tracking-widest text-slate-400">
+                  Số dư
+                </div>
+                <AnimatedBalance
+                  balance={myBalance}
+                  ready={!!myPlayer}
+                  paused={hasBlockingModal}
+                  flushGainSignal={goFlushSignal}
+                />
+              </div>
+            </div>
+
+            {!isSpectator && currentTurnId === currentPlayerId && myBalance < 0 && (
+              <button
+                onClick={() => {
+                  if (
+                    window.confirm(
+                      'Bạn có chắc chắn muốn Tuyên bố Phá sản? Tất cả tài sản của bạn sẽ bị mất trắng.'
+                    )
+                  ) {
+                    socketService.declareBankruptcy(testSessionId, currentPlayerId);
+                  }
+                }}
+                className={`btn-3d-base btn-3d-ruby w-full ${
+                  isTablet ? 'py-3 text-sm' : 'py-3.5 text-base'
+                } animate-pulse flex items-center justify-center gap-2`}
+              >
+                <Flame className="w-5 h-5 text-white" /> TUYÊN BỐ PHÁ SẢN
+              </button>
+            )}
+
+            {isCurrentTurnOffline && (
+              <div className="bg-panel-active rounded-2xl p-3 flex flex-col gap-2">
+                <div className="text-xs font-extrabold text-amber-900 flex items-center justify-between gap-2">
+                  <span className="truncate">{currentTurnName || 'Đối thủ'} đang OFFLINE</span>
+                  <span className="text-[11px] font-black text-amber-700 shrink-0">
+                    {offlineSkipRemainingSec > 0 ? `Chờ ${offlineSkipRemainingSec}s` : 'Sẵn sàng'}
+                  </span>
+                </div>
+                <button
+                  onClick={() => socketService.skipOfflineTurn(testSessionId, currentPlayerId)}
+                  disabled={offlineSkipRemainingSec > 0}
+                  className="btn-3d-base btn-3d-gold w-full py-2.5 text-xs"
+                >
+                  {offlineSkipRemainingSec > 0
+                    ? `BỎ QUA LƯỢT SAU ${offlineSkipRemainingSec}S`
+                    : 'BỎ QUA LƯỢT NGƯỜI OFFLINE'}
+                </button>
+              </div>
+            )}
+
+            {isWaitingToStart && !isSpectator ? (
+              <button
+                type="button"
+                onClick={handleToggleReady}
+                className={`btn-3d-base w-full ${
+                  isTablet ? 'py-3 text-base' : 'py-4 text-lg'
+                } tracking-wider flex items-center justify-center gap-2 ${
+                  isMyPlayerReady ? 'btn-3d-gold' : 'btn-3d-emerald'
+                }`}
+              >
+                <Check className="w-5 h-5 shrink-0" />
+                <span>{isMyPlayerReady ? 'HỦY SẴN SÀNG' : 'SẴN SÀNG'}</span>
+              </button>
+            ) : isModalMinimized && activeMinimizableModal ? (
+              <button
+                type="button"
+                onClick={() => setIsModalMinimized(false)}
+                className={`btn-3d-base btn-3d-gold w-full ${
+                  isTablet ? 'py-3 px-3 text-xs' : 'py-4 px-4 text-sm'
+                } tracking-wider flex items-center justify-center gap-2`}
+              >
+                <Maximize2 className="w-5 h-5 shrink-0" />
+                <span className="truncate">
+                  MỞ LẠI: {activeMinimizableModal.label.toUpperCase()}
+                </span>
+              </button>
+            ) : !isSpectator ? (
+              <button
+                onClick={handleRollDice}
+                disabled={!canRoll || (currentTurnId === currentPlayerId && myBalance < 0)}
+                className={`btn-3d-base w-full ${
+                  isTablet ? 'py-3 text-base' : 'py-4 text-lg'
+                } tracking-wider flex items-center justify-center gap-2 ${
+                  !canRoll || (currentTurnId === currentPlayerId && myBalance < 0)
+                    ? 'btn-3d-disabled'
+                    : 'btn-3d-emerald'
+                }`}
+              >
+                {currentTurnId !== currentPlayerId ? (
+                  <>
+                    <Clock className="w-5 h-5" /> ĐỢI {currentTurnName ? currentTurnName.toUpperCase() : 'ĐỐI THỦ'}...
+                  </>
+                ) : isTurnTransitioning ? (
+                  <>
+                    <Clock className="w-5 h-5" /> ĐANG CHUYỂN LƯỢT...
+                  </>
+                ) : isRolling ? (
+                  <>
+                    <Dices className="w-5 h-5 text-white animate-spin" /> ĐANG LẮC...
+                  </>
+                ) : waitingForAction ? (
+                  <>
+                    <Clock className="w-5 h-5" /> CHỜ QUYẾT ĐỊNH
+                  </>
+                ) : myBalance < 0 ? (
+                  <>
+                    <AlertTriangle className="w-5 h-5" /> TRẢ NỢ / PHÁ SẢN
+                  </>
+                ) : (
+                  <>
+                    <Dices className="w-6 h-6 text-white" /> LẮC XÚC XẮC
+                  </>
+                )}
+              </button>
+            ) : null}
+          </div>
         </div>
-      </div>
+      )}
 
       {/* ── Utility Roll Modal (Tiền Điện / Nước) ───────────────────────────── */}
       {(() => {
@@ -2962,8 +3714,12 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
             hidden={isModalMinimized}
             nonBlocking={!isMyActionTurn}
           >
-            <div className="bg-modal-tactile rounded-2xl w-full overflow-hidden text-center relative">
-              <div className="px-5 pt-5 pb-3 border-b border-[#e8e3d9] flex items-center justify-between gap-2">
+            <div className="bg-modal-tactile rounded-2xl w-full max-h-[calc(100dvh-16px)] flex flex-col overflow-hidden text-center relative">
+              <div
+                className={`px-4 sm:px-5 ${
+                  isShortScreen ? 'pt-3 pb-2' : 'pt-5 pb-3'
+                } border-b border-[#e8e3d9] flex items-center justify-between gap-2 shrink-0`}
+              >
                 <div
                   className={`font-display font-bold text-lg flex items-center gap-2 ${
                     cardType === 'CHANCE' ? 'text-amber-700' : 'text-sky-700'
@@ -3001,13 +3757,19 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
                 </div>
               </div>
 
-              <div className="p-5 space-y-3.5">
+              <div
+                className={`${
+                  isShortScreen ? 'p-3 space-y-2' : 'p-5 space-y-3.5'
+                } overflow-y-auto custom-scrollbar flex-1 min-h-0`}
+              >
                 {showMemeImg && (
                   <img
                     src={reaction.imageSrc}
                     alt={reaction.mood}
                     onError={() => setFailedCardImgSrc(reaction.imageSrc)}
-                    className="w-28 h-28 object-cover mx-auto rounded-xl border-2 border-slate-900 select-none pointer-events-none shadow-[0_3px_0_rgba(15,23,42,0.2)]"
+                    className={`${
+                      isShortScreen ? 'w-20 h-20' : 'w-28 h-28'
+                    } object-cover mx-auto rounded-xl border-2 border-slate-900 select-none pointer-events-none shadow-[0_3px_0_rgba(15,23,42,0.2)]`}
                   />
                 )}
 
@@ -3066,12 +3828,16 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
 
         return (
           <div
-            className={`absolute inset-0 z-[105] items-center justify-center bg-slate-950/60 backdrop-blur-sm p-4 ${
+            className={`absolute inset-0 z-[105] items-center justify-center bg-slate-950/60 backdrop-blur-sm p-2 sm:p-4 ${
               isModalMinimized ? 'hidden' : 'flex'
             }`}
           >
-            <div className="bg-modal-tactile rounded-2xl max-w-sm w-full overflow-hidden text-center relative">
-              <div className="px-6 pt-5 pb-3 border-b border-[#e8e3d9] flex items-center justify-between gap-2">
+            <div className="bg-modal-tactile rounded-2xl max-w-sm w-full max-h-[calc(100dvh-16px)] flex flex-col overflow-hidden text-center relative">
+              <div
+                className={`px-4 sm:px-6 ${
+                  isShortScreen ? 'pt-3 pb-2' : 'pt-5 pb-3'
+                } border-b border-[#e8e3d9] flex items-center justify-between gap-2 shrink-0`}
+              >
                 <div className="text-slate-900 font-display font-bold text-lg flex items-center gap-2 min-w-0">
                   <Coins className="w-5 h-5 text-red-600 shrink-0" />
                   <span className="truncate">{taxPopup.title}</span>
@@ -3095,19 +3861,31 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
                   </button>
                 </div>
               </div>
-              <div className="p-6">
+              <div
+                className={`${
+                  isShortScreen ? 'p-3.5' : 'p-6'
+                } overflow-y-auto custom-scrollbar flex-1 min-h-0`}
+              >
                 <img
                   src="/images/cry.jpg"
                   alt="Nộp thuế"
-                  className="w-32 h-32 object-contain mx-auto mb-3 rounded-xl select-none pointer-events-none"
+                  className={`${
+                    isShortScreen ? 'w-20 h-20 mb-2' : 'w-32 h-32 mb-3'
+                  } object-contain mx-auto rounded-xl select-none pointer-events-none`}
                 />
-                <div className="bg-red-50 border border-red-200 rounded-xl p-4 text-center mb-5">
+                <div
+                  className={`bg-red-50 border border-red-200 rounded-xl ${
+                    isShortScreen ? 'p-2.5 mb-3' : 'p-4 mb-5'
+                  } text-center`}
+                >
                   <div className="text-red-700 text-xs font-bold uppercase tracking-wider mb-1">Số tiền thuế phải nộp</div>
-                  <div className="text-red-600 font-display font-black text-3xl">-${taxPopup.amount}</div>
+                  <div className={`text-red-600 font-display font-black ${isShortScreen ? 'text-2xl' : 'text-3xl'}`}>-${taxPopup.amount}</div>
                 </div>
                 <button
                   onClick={handleConfirmTax}
-                  className="btn-3d-base btn-3d-ruby w-full py-3.5 text-base flex items-center justify-center gap-2"
+                  className={`btn-3d-base btn-3d-ruby w-full ${
+                    isShortScreen ? 'py-2.5 text-sm' : 'py-3.5 text-base'
+                  } flex items-center justify-center gap-2`}
                 >
                   <Check className="w-5 h-5" /> ĐÃ HIỂU, ĐÓNG LƯỢT
                 </button>
@@ -3120,12 +3898,16 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
       {/* ── Jail Options Modal ────────────────────────────────────────────── */}
       {isJailModalOpen && (
         <div
-          className={`absolute inset-0 z-[100] items-center justify-center bg-slate-950/60 backdrop-blur-sm p-4 ${
+          className={`absolute inset-0 z-[100] items-center justify-center bg-slate-950/60 backdrop-blur-sm p-2 sm:p-4 ${
             isModalMinimized ? 'hidden' : 'flex'
           }`}
         >
-          <div className="bg-modal-tactile rounded-2xl max-w-sm w-full overflow-hidden text-center relative">
-            <div className="px-6 pt-5 pb-3 border-b border-[#e8e3d9] flex items-center justify-between gap-2">
+          <div className="bg-modal-tactile rounded-2xl max-w-sm w-full max-h-[calc(100dvh-16px)] flex flex-col overflow-hidden text-center relative">
+            <div
+              className={`px-4 sm:px-6 ${
+                isShortScreen ? 'pt-3 pb-2' : 'pt-5 pb-3'
+              } border-b border-[#e8e3d9] flex items-center justify-between gap-2 shrink-0`}
+            >
               <div className="text-red-700 font-display font-bold text-lg flex items-center gap-2">
                 <ShieldAlert className="w-5 h-5" /> Đang ở tù
               </div>
@@ -3138,29 +3920,31 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
                 <Minimize2 className="w-4 h-4" />
               </button>
             </div>
-            <div className="px-6 pt-4 pb-2 flex flex-col items-center">
-              <img
-                src="/images/jail.jpg"
-                alt="Đang ở tù"
-                className="w-32 h-32 object-contain mb-2 rounded-xl select-none pointer-events-none"
-              />
-              <p className="text-slate-600 text-sm font-bold text-center">
-                Bạn muốn thoát tù bằng cách nào?
-              </p>
-            </div>
-            <div className="px-6 pb-6 pt-3">
-              <div className="flex flex-col gap-3">
-                <button onClick={handlePayJailFine} disabled={currentTurnBalance < 50} className="btn-3d-base btn-3d-emerald w-full py-3.5 text-base flex items-center justify-center gap-2">
-                  <Coins className="w-5 h-5 text-white" /> ĐÓNG PHẠT $50
-                </button>
-                {currentTurnPlayer?.getOutOfJailFreeCards > 0 && (
-                  <button onClick={handleUseJailCard} className="btn-3d-base btn-3d-gold w-full py-3.5 text-base flex items-center justify-center gap-2">
-                    <Sparkles className="w-5 h-5" /> DÙNG THẺ MIỄN VÀO TÙ
+            <div className="overflow-y-auto custom-scrollbar flex-1 min-h-0">
+              <div className={`px-4 sm:px-6 ${isShortScreen ? 'pt-2.5 pb-1' : 'pt-4 pb-2'} flex flex-col items-center`}>
+                <img
+                  src="/images/jail.jpg"
+                  alt="Đang ở tù"
+                  className={`${isShortScreen ? 'w-20 h-20 mb-1.5' : 'w-32 h-32 mb-2'} object-contain rounded-xl select-none pointer-events-none`}
+                />
+                <p className="text-slate-600 text-xs sm:text-sm font-bold text-center">
+                  Bạn muốn thoát tù bằng cách nào?
+                </p>
+              </div>
+              <div className={`px-4 sm:px-6 ${isShortScreen ? 'pb-3.5 pt-2' : 'pb-6 pt-3'}`}>
+                <div className={`flex flex-col ${isShortScreen ? 'gap-2' : 'gap-3'}`}>
+                  <button onClick={handlePayJailFine} disabled={currentTurnBalance < 50} className={`btn-3d-base btn-3d-emerald w-full ${isShortScreen ? 'py-2.5 text-sm' : 'py-3.5 text-base'} flex items-center justify-center gap-2`}>
+                    <Coins className="w-5 h-5 text-white" /> ĐÓNG PHẠT $50
                   </button>
-                )}
-                <button onClick={handleRollForJail} className="btn-3d-base btn-3d-slate w-full py-3.5 text-base flex items-center justify-center gap-2">
-                  <Dices className="w-5 h-5 text-slate-700" /> TUNG XÚC XẮC ĐÔI
-                </button>
+                  {currentTurnPlayer?.getOutOfJailFreeCards > 0 && (
+                    <button onClick={handleUseJailCard} className={`btn-3d-base btn-3d-gold w-full ${isShortScreen ? 'py-2.5 text-sm' : 'py-3.5 text-base'} flex items-center justify-center gap-2`}>
+                      <Sparkles className="w-5 h-5" /> DÙNG THẺ MIỄN VÀO TÙ
+                    </button>
+                  )}
+                  <button onClick={handleRollForJail} className={`btn-3d-base btn-3d-slate w-full ${isShortScreen ? 'py-2.5 text-sm' : 'py-3.5 text-base'} flex items-center justify-center gap-2`}>
+                    <Dices className="w-5 h-5 text-slate-700" /> TUNG XÚC XẮC ĐÔI
+                  </button>
+                </div>
               </div>
             </div>
           </div>
@@ -3258,18 +4042,22 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
 
           return (
             <div
-              className={`absolute inset-0 z-[100] items-center justify-center p-4 ${
+              className={`absolute inset-0 z-[100] items-center justify-center p-2 sm:p-4 ${
                 isMyActionTurn
                   ? 'bg-slate-950/60 backdrop-blur-sm'
                   : 'pointer-events-none'
               } ${isModalMinimized ? 'hidden' : 'flex'}`}
             >
               <div
-                className={`bg-modal-tactile rounded-2xl w-full max-w-sm overflow-hidden relative pointer-events-auto ${
+                className={`bg-modal-tactile rounded-2xl w-full max-w-sm max-h-[calc(100dvh-16px)] flex flex-col overflow-hidden relative pointer-events-auto ${
                   !isMyActionTurn ? 'shadow-[0_24px_48px_rgba(15,23,42,0.22)]' : ''
                 }`}
               >
-                <div className="px-6 pt-5 pb-6 space-y-3">
+                <div
+                  className={`${
+                    isShortScreen ? 'px-4 py-3 space-y-2' : 'px-6 pt-5 pb-6 space-y-3'
+                  } overflow-y-auto custom-scrollbar flex-1 min-h-0`}
+                >
                   {/* Header mảnh: nhãn loại ô + thu gọn + đóng */}
                   <div className="flex items-center justify-between gap-2">
                     <div className="text-slate-500 font-bold text-xs uppercase tracking-widest flex items-center gap-1 min-w-0">
@@ -3303,14 +4091,22 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
                     <img
                       src="/images/cry.jpg"
                       alt="Bị thu tô"
-                      className="animate-meme-bounce w-48 h-36 object-cover rounded-2xl shadow-[0_6px_14px_rgba(15,23,42,0.22)] select-none pointer-events-none"
+                      className={`animate-meme-bounce ${
+                        isShortScreen ? 'w-32 h-24' : 'w-48 h-36'
+                      } object-cover rounded-2xl shadow-[0_6px_14px_rgba(15,23,42,0.22)] select-none pointer-events-none`}
                     />
                   </div>
 
                   {/* Thông tin cốt lõi */}
                   <div className="text-center space-y-1">
-                    <div className="font-display font-black text-2xl text-amber-600 drop-shadow-sm truncate">{cell.name}</div>
-                    <div className="text-sm font-bold text-slate-600">
+                    <div
+                      className={`font-display font-black ${
+                        isShortScreen ? 'text-lg' : 'text-2xl'
+                      } text-amber-600 drop-shadow-sm truncate`}
+                    >
+                      {cell.name}
+                    </div>
+                    <div className="text-xs sm:text-sm font-bold text-slate-600">
                       Nộp tô cho <span className="text-red-600">{ownerName}</span>
                     </div>
                     <div>
@@ -3318,7 +4114,11 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
                         {tierLabel}
                       </span>
                     </div>
-                    <div className="font-display font-black text-5xl leading-tight text-red-700 pt-1">
+                    <div
+                      className={`font-display font-black ${
+                        isShortScreen ? 'text-3xl' : 'text-5xl'
+                      } leading-tight text-red-700 pt-0.5`}
+                    >
                       -${rentPaidThisTurn.toLocaleString()}
                     </div>
                     <div className="text-xs font-bold text-slate-500 flex items-center justify-center gap-1">
@@ -3380,7 +4180,9 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
                   {currentTurnId === currentPlayerId && !isSpectator ? (
                     <button
                       onClick={handleAcknowledgeRent}
-                      className="btn-3d-base btn-3d-ruby w-full py-4 text-base flex items-center justify-center gap-2"
+                      className={`btn-3d-base btn-3d-ruby w-full ${
+                        isShortScreen ? 'py-2.5 text-sm' : 'py-4 text-base'
+                      } flex items-center justify-center gap-2`}
                     >
                       <Check className="w-5 h-5 text-white" /> ĐÃ HIỂU, ĐÓNG LƯỢT
                     </button>
@@ -3397,18 +4199,22 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
 
         return (
           <div
-            className={`absolute inset-0 z-[100] items-center justify-center p-4 ${
+            className={`absolute inset-0 z-[100] items-center justify-center p-2 sm:p-4 ${
               isMyActionTurn
                 ? 'bg-slate-950/60 backdrop-blur-sm'
                 : 'pointer-events-none'
             } ${isModalMinimized ? 'hidden' : 'flex'}`}
           >
             <div
-              className={`bg-modal-tactile rounded-2xl w-full overflow-hidden relative transition-all duration-200 pointer-events-auto ${
+              className={`bg-modal-tactile rounded-2xl w-full max-h-[calc(100dvh-16px)] flex flex-col overflow-hidden relative transition-all duration-200 pointer-events-auto ${
                 isDetailsExpanded ? 'max-w-lg' : 'max-w-sm'
               } ${!isMyActionTurn ? 'shadow-[0_24px_48px_rgba(15,23,42,0.22)]' : ''}`}
             >
-              <div className="p-6 space-y-4">
+              <div
+                className={`${
+                  isShortScreen ? 'p-4 space-y-2.5' : 'p-6 space-y-4'
+                } overflow-y-auto custom-scrollbar flex-1 min-h-0`}
+              >
                 {/* Header */}
                 <div>
                   <div className="flex items-center justify-between gap-2 mb-1">
@@ -3811,14 +4617,18 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
 
         return (
           <div
-            className="fixed inset-0 z-[140] flex items-center justify-center bg-slate-950/55 backdrop-blur-sm p-4"
+            className="fixed inset-0 z-[140] flex items-center justify-center bg-slate-950/55 backdrop-blur-sm p-2 sm:p-4"
             onClick={() => setInspectedCell(null)}
           >
             <div
-              className="bg-modal-tactile rounded-2xl max-w-sm w-full overflow-hidden relative"
+              className="bg-modal-tactile rounded-2xl max-w-sm w-full max-h-[calc(100dvh-16px)] flex flex-col overflow-hidden relative"
               onClick={(e) => e.stopPropagation()}
             >
-              <div className="p-6 space-y-4">
+              <div
+                className={`${
+                  isShortScreen ? 'p-4 space-y-3' : 'p-6 space-y-4'
+                } overflow-y-auto custom-scrollbar flex-1 min-h-0`}
+              >
                 <div>
                   <div className="flex items-center justify-between gap-2 mb-1">
                     <div className="text-slate-500 font-bold text-xs uppercase tracking-widest flex items-center gap-1 min-w-0">
@@ -3942,21 +4752,33 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
 
       {/* Banner cười vui khi nhận tiền tô / dịch vụ từ người chơi khác */}
       {laughBanner && (
-        <div className="absolute top-5 left-1/2 -translate-x-1/2 z-[125] pointer-events-none">
+        <div
+          className={`absolute ${
+            isShortScreen ? 'top-2' : 'top-5'
+          } left-1/2 -translate-x-1/2 z-[125] pointer-events-none max-w-[calc(100vw-24px)]`}
+        >
           <div
             key={laughBanner.id}
-            className="bg-modal-tactile animate-toast-pop rounded-2xl px-4 py-2.5 flex items-center gap-3 bg-emerald-50 border-emerald-700"
+            className={`bg-modal-tactile animate-toast-pop rounded-2xl ${
+              isShortScreen ? 'px-3 py-1.5 gap-2' : 'px-4 py-2.5 gap-3'
+            } flex items-center bg-emerald-50 border-emerald-700`}
           >
             <img
               src="/images/laugh.jpg"
               alt="Nhận tiền từ người chơi khác"
-              className="w-12 h-12 rounded-xl object-cover border-2 border-emerald-700 shrink-0"
+              className={`${
+                isShortScreen ? 'w-9 h-9' : 'w-12 h-12'
+              } rounded-xl object-cover border-2 border-emerald-700 shrink-0`}
             />
-            <div className="text-left">
-              <div className="text-xs font-extrabold text-slate-800 whitespace-nowrap">
+            <div className="text-left min-w-0">
+              <div className="text-xs font-extrabold text-slate-800 truncate">
                 {laughBanner.text}
               </div>
-              <div className="font-display font-black text-xl text-emerald-700 leading-tight">
+              <div
+                className={`font-display font-black ${
+                  isShortScreen ? 'text-base' : 'text-xl'
+                } text-emerald-700 leading-tight`}
+              >
                 +${laughBanner.amount.toLocaleString()}
               </div>
             </div>
@@ -3966,10 +4788,16 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
 
       {/* Thanh thông báo đơn duy nhất — không bao giờ chồng lớp */}
       {liveToast && (
-        <div className="absolute top-5 left-1/2 -translate-x-1/2 z-[120] pointer-events-none">
+        <div
+          className={`absolute ${
+            isShortScreen ? 'top-2' : 'top-5'
+          } left-1/2 -translate-x-1/2 z-[120] pointer-events-none max-w-[calc(100vw-24px)]`}
+        >
           <div
             key={liveToast.id}
-            className={`bg-toast-tactile animate-toast-pop px-4 py-2.5 rounded-xl flex items-center gap-2.5 font-bold text-sm whitespace-nowrap ${
+            className={`bg-toast-tactile animate-toast-pop ${
+              isShortScreen ? 'px-3 py-1.5 text-xs' : 'px-4 py-2.5 text-sm'
+            } rounded-xl flex items-center gap-2 font-bold truncate ${
               liveToast.type === 'success'
                 ? 'bg-emerald-600 text-white'
                 : liveToast.type === 'warning'
@@ -3979,7 +4807,7 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
                     : 'bg-[#fffdf7] text-slate-900'
             }`}
           >
-            <span>
+            <span className="shrink-0">
               {liveToast.type === 'success' ? (
                 <CheckCircle2 className="w-4 h-4 text-white" />
               ) : liveToast.type === 'warning' ? (
@@ -3990,13 +4818,14 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
                 <Info className="w-4 h-4 text-sky-600" />
               )}
             </span>
-            <div>{liveToast.message}</div>
+            <div className="truncate">{liveToast.message}</div>
           </div>
         </div>
       )}
 
       {/* Ngăn kéo 2 tab Chat Real-Time | Nhật ký ở góc dưới trái */}
       <ActivityLogPanel
+        compact={isCompactHud}
         logs={activityLogs}
         chatMessages={chatMessages}
         players={players}
@@ -4095,6 +4924,30 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
           }
           onComplete={handleDice3DComplete}
         />
+      )}
+
+      {/* Overlay khuyến nghị xoay ngang màn hình khi cầm điện thoại ở chiều dọc */}
+      {isMobilePortrait && !portraitDismissed && (
+        <div className="fixed inset-0 z-[175] bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-5">
+          <div className="bg-modal-tactile rounded-2xl max-w-xs w-full p-5 text-center flex flex-col items-center gap-3 shadow-2xl">
+            <div className="w-14 h-14 rounded-2xl bg-amber-100 border border-amber-300 flex items-center justify-center text-amber-700">
+              <Smartphone className="w-8 h-8 -rotate-90 transition-transform" />
+            </div>
+            <h3 className="font-display font-black text-lg text-slate-900 uppercase tracking-wide">
+              Xoay ngang màn hình
+            </h3>
+            <p className="text-xs font-semibold text-slate-600 leading-relaxed">
+              Xoay ngang điện thoại để quan sát toàn cảnh bàn cờ 3D rộng rãi và thao tác dễ nhất.
+            </p>
+            <button
+              type="button"
+              onClick={() => setPortraitDismissed(true)}
+              className="btn-3d-base btn-3d-slate w-full py-2.5 px-3 text-xs mt-1"
+            >
+              Vẫn chơi ở màn hình dọc
+            </button>
+          </div>
+        </div>
       )}
 
       {!isReady && <div className="absolute text-emerald-400 text-xl font-display font-bold animate-pulse">Summoning Monopoly Board...</div>}

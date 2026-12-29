@@ -25,6 +25,38 @@ export interface SendChatAck {
 
 export type CharacterType = 'male' | 'female' | 'y';
 
+export interface BuyoutOfferPayload {
+  type: 'BUYOUT_OFFER';
+  tileId: number;
+  tileName: string;
+  houses: number;
+  buyerId: string;
+  sellerId: string;
+  sellerUsername: string;
+  basePrice: number;
+  buyerBalance: number;
+  nextTurnId: string;
+}
+
+export interface ActiveNegotiationPayload {
+  tileId: number;
+  tileName: string;
+  houses: number;
+  buyerId: string;
+  buyerUsername: string;
+  sellerId: string;
+  sellerUsername: string;
+  basePrice: number;
+  currentOffer: number;
+  proposerId: string;
+  responderId: string;
+  round: number;
+  maxRounds: number;
+  expiresAt: number;
+  nextTurnId: string;
+  buyerBalance: number;
+}
+
 export type ThrowableItemType =
   | 'brick'
   | 'rock'
@@ -269,6 +301,77 @@ class SocketService {
   endTurn(gameSessionId: string, nextTurnId: string, playerId?: string) {
     if (!this.socket) return;
     this.socket.emit('END_TURN', { gameSessionId, nextTurnId, playerId });
+  }
+
+  initiateBuyout(
+    gameSessionId: string,
+    playerId: string,
+  ): Promise<{ ok: boolean; error?: string }> {
+    return new Promise((resolve) => {
+      if (!this.socket) {
+        resolve({ ok: false, error: 'Chưa kết nối máy chủ' });
+        return;
+      }
+      this.socket.emit(
+        'INITIATE_BUYOUT',
+        { gameSessionId, playerId },
+        (res?: { status?: string; message?: string }) => {
+          if (res?.status === 'error') {
+            resolve({ ok: false, error: res.message });
+          } else {
+            resolve({ ok: true });
+          }
+        },
+      );
+    });
+  }
+
+  skipBuyout(
+    gameSessionId: string,
+    playerId: string,
+  ): Promise<{ ok: boolean; error?: string }> {
+    return new Promise((resolve) => {
+      if (!this.socket) {
+        resolve({ ok: false, error: 'Chưa kết nối máy chủ' });
+        return;
+      }
+      this.socket.emit(
+        'SKIP_BUYOUT',
+        { gameSessionId, playerId },
+        (res?: { status?: string; message?: string }) => {
+          if (res?.status === 'error') {
+            resolve({ ok: false, error: res.message });
+          } else {
+            resolve({ ok: true });
+          }
+        },
+      );
+    });
+  }
+
+  respondBuyout(
+    gameSessionId: string,
+    playerId: string,
+    action: 'ACCEPT' | 'REJECT' | 'COUNTER',
+    newPrice?: number,
+  ): Promise<{ ok: boolean; error?: string }> {
+    return new Promise((resolve) => {
+      if (!this.socket) {
+        resolve({ ok: false, error: 'Chưa kết nối máy chủ' });
+        return;
+      }
+      this.socket.emit(
+        'RESPOND_BUYOUT',
+        { gameSessionId, playerId, action, newPrice },
+        (res?: { status?: string; message?: string }) => {
+          if (res?.status === 'error') {
+            resolve({ ok: false, error: res.message });
+          } else {
+            resolve({ ok: true });
+          }
+        },
+      );
+    });
   }
 
   applyCardEffect(gameSessionId: string, playerId: string, card: any) {

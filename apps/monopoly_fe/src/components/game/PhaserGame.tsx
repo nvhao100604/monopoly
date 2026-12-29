@@ -5,6 +5,8 @@ import * as Phaser from 'phaser';
 import { gameConfig } from '@/game/config';
 import {
   socketService,
+  type ActiveNegotiationPayload,
+  type BuyoutOfferPayload,
   type CharacterType,
   type ChatMessagePayload,
   type ChatTypingPayload,
@@ -15,6 +17,7 @@ import {
 } from '@/game/services/socket.service';
 import PlayerScoreboard from './PlayerScoreboard';
 import { AuctionModal } from './AuctionModal';
+import { BuyoutNegotiationModal } from './BuyoutNegotiationModal';
 import { GameOverModal } from './GameOverModal';
 import { VoteEndGameModal } from './VoteEndGameModal';
 import { Dice3DModal } from './Dice3DModal';
@@ -197,6 +200,9 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
 
   const [isAuctionModalOpen, setIsAuctionModalOpen] = useState(false);
   const [auctionData, setAuctionData] = useState<any>(null);
+  const [buyoutOffer, setBuyoutOffer] = useState<BuyoutOfferPayload | null>(null);
+  const [activeNegotiation, setActiveNegotiation] =
+    useState<ActiveNegotiationPayload | null>(null);
 
   const [isGameOver, setIsGameOver] = useState(false);
   const [rankingData, setRankingData] = useState<any[]>([]);
@@ -718,10 +724,22 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
             if (serverState === 'WAITING_AUCTION') {
               setAuctionData(actionData);
               setIsAuctionModalOpen(true);
+              setBuyoutOffer(null);
+              setActiveNegotiation(null);
               setCurrentLandedCell(null);
               setActiveCard(null);
               setTaxPopup(null);
               setUtilityRollPending(null);
+              setWaitingForAction(true);
+            } else if (serverState === 'WAITING_BUYOUT_OFFER') {
+              setBuyoutOffer(actionData as BuyoutOfferPayload);
+              setActiveNegotiation(null);
+              setCurrentLandedCell(null);
+              setWaitingForAction(true);
+            } else if (serverState === 'NEGOTIATING_BUYOUT') {
+              setBuyoutOffer(null);
+              setActiveNegotiation(actionData as ActiveNegotiationPayload);
+              setCurrentLandedCell(null);
               setWaitingForAction(true);
             } else if (turnId === currentPlayerId) {
               setIsAuctionModalOpen(false);
@@ -1133,11 +1151,18 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
         if (p.id === data.ownerId) return { ...p, balance: data.ownerNewBalance };
         return p;
       }));
-      // Dùng nextTurnId từ server — tránh stale closure của pendingNextTurnId
+      // Dùng nextTurnId từ server — nếu có buyoutOffer thì giữ lượt chờ quyết định mua lại
       setCurrentLandedCell(null);
       setCurrentPropertyOwnerId(null);
       setCurrentPropertyDetails(null);
       setRentPaidThisTurn(0);
+
+      if (data.buyoutOffer) {
+        setBuyoutOffer(data.buyoutOffer as BuyoutOfferPayload);
+        setWaitingForAction(true);
+        return;
+      }
+
       setWaitingForAction(false);
       
       if (data.nextTurnId) {
@@ -1782,7 +1807,125 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
       }, 3200);
     };
 
+    const handleBuyoutOfferAvailable = (offer: BuyoutOfferPayload) => {
+      if (!offer) return;
+      setBuyoutOffer(offer);
+      setActiveNegotiation(null);
+      setCurrentLandedCell(null);
+      setWaitingForAction(true);
+    };
+
+    const handleBuyoutNegotiationUpdated = (
+      negotiation: ActiveNegotiationPayload,
+    ) => {
+      if (!negotiation) return;
+      setBuyoutOffer(null);
+      setActiveNegotiation(negotiation);
+      setCurrentLandedCell(null);
+      setWaitingForAction(true);
+    };
+
+    const handleBuyoutCompleted = (data: {
+      tileId: number;
+      tileName: string;
+      houses: number;
+      buyerId: string;
+      buyerUsername: string;
+      sellerId: string;
+      sellerUsername: string;
+      finalPrice: number;
+      buyerNewBalance: number;
+      sellerNewBalance: number;
+    }) => {
+      setBuyoutOffer(null);
+      setActiveNegotiation(null);
+      setWaitingForAction(false);
+
+      setPlayers((prev) =>
+        prev.map((p) => {
+          if (p.id === data.buyerId) {
+            const existing = p.properties || [];
+            const withoutTile = existing.filter(
+              (pr: any) => pr.position !== data.tileId,
+            );
+            return {
+              ...p,
+              balance: data.buyerNewBalance,
+              properties: [
+                ...withoutTile,
+                {
+                  position: data.tileId,
+                  ownerId: data.buyerId,
+                  houses: data.houses ?? 0,
+                  hotels: 0,
+                  isMortgaged: false,
+                  mortgagedAtRoll: null,
+                },
+              ],
+            };
+          }
+          if (p.id === data.sellerId) {
+            return {
+              ...p,
+              balance: data.sellerNewBalance,
+              properties: (p.properties || []).filter(
+                (pr: any) => pr.position !== data.tileId,
+              ),
+            };
+          }
+          return p;
+        }),
+      );
+
+      if (data.buyerId === currentPlayerId) {
+        setMyProperties((prev) => [
+          ...prev.filter((pr) => pr.position !== data.tileId),
+          {
+            position: data.tileId,
+            ownerId: data.buyerId,
+            houses: data.houses ?? 0,
+            hotels: 0,
+            isMortgaged: false,
+            mortgagedAtRoll: null,
+          },
+        ]);
+      } else if (data.sellerId === currentPlayerId) {
+        setMyProperties((prev) =>
+          prev.filter((pr) => pr.position !== data.tileId),
+        );
+      }
+
+      pushEventLog(
+        `${data.buyerUsername} đã mua lại ${data.tileName} từ ${data.sellerUsername} với giá $${Number(data.finalPrice).toLocaleString()}!`,
+        'success',
+      );
+    };
+
+    const handleBuyoutCancelled = (data: {
+      reason?: string;
+      tileName?: string;
+    }) => {
+      setBuyoutOffer(null);
+      setActiveNegotiation(null);
+      setWaitingForAction(false);
+      if (data?.reason === 'TIMEOUT') {
+        pushEventLog(
+          `Hết 20 giây phản hồi — thương lượng mua lại ${data.tileName || 'đất'} đã tự động hủy.`,
+          'warning',
+        );
+      } else if (data?.reason === 'REJECTED') {
+        pushEventLog(
+          `Thương lượng mua lại ${data.tileName || 'đất'} đã bị từ chối.`,
+          'info',
+        );
+      }
+    };
+
     socketService.on('CHAT_MESSAGE', handleChatMessage);
+    socketService.on('BUYOUT_OFFER_AVAILABLE', handleBuyoutOfferAvailable);
+    socketService.on('BUYOUT_NEGOTIATION_UPDATED', handleBuyoutNegotiationUpdated);
+    socketService.on('BUYOUT_COMPLETED', handleBuyoutCompleted);
+    socketService.on('BUYOUT_CANCELLED', handleBuyoutCancelled);
     socketService.on('CHAT_TYPING', handleChatTyping);
     socketService.on('TALISMAN_PLACED', handleTalismanPlaced);
     socketService.on('TALISMAN_TRIGGERED', handleTalismanTriggered);
@@ -1817,6 +1960,10 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
 
     return () => {
       socketService.off('CHAT_MESSAGE', handleChatMessage);
+      socketService.off('BUYOUT_OFFER_AVAILABLE', handleBuyoutOfferAvailable);
+      socketService.off('BUYOUT_NEGOTIATION_UPDATED', handleBuyoutNegotiationUpdated);
+      socketService.off('BUYOUT_COMPLETED', handleBuyoutCompleted);
+      socketService.off('BUYOUT_CANCELLED', handleBuyoutCancelled);
       socketService.off('CHAT_TYPING', handleChatTyping);
       socketService.off('TALISMAN_PLACED', handleTalismanPlaced);
       socketService.off('TALISMAN_TRIGGERED', handleTalismanTriggered);
@@ -4880,6 +5027,34 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
         boardData={boardData}
         hidden={isModalMinimized}
         onMinimize={() => setIsModalMinimized(true)}
+      />
+
+      <BuyoutNegotiationModal
+        buyoutOffer={buyoutOffer}
+        negotiation={activeNegotiation}
+        currentPlayerId={currentPlayerId}
+        isSpectator={isSpectator}
+        onInitiateBuyout={() => {
+          void socketService
+            .initiateBuyout(testSessionId, currentPlayerId)
+            .then((res) => {
+              if (!res.ok && res.error) pushEventLog(res.error, 'error');
+            });
+        }}
+        onSkipBuyout={() => {
+          void socketService
+            .skipBuyout(testSessionId, currentPlayerId)
+            .then((res) => {
+              if (!res.ok && res.error) pushEventLog(res.error, 'error');
+            });
+        }}
+        onRespondBuyout={(action, newPrice) => {
+          void socketService
+            .respondBuyout(testSessionId, currentPlayerId, action, newPrice)
+            .then((res) => {
+              if (!res.ok && res.error) pushEventLog(res.error, 'error');
+            });
+        }}
       />
 
       <GameOverModal isOpen={isGameOver} ranking={rankingData} />

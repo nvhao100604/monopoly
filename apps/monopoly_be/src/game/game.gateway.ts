@@ -1,4 +1,4 @@
-import { UseGuards, UseInterceptors } from '@nestjs/common';
+import { UseGuards, UseInterceptors, Optional } from '@nestjs/common';
 import {
   WebSocketGateway,
   WebSocketServer,
@@ -18,6 +18,11 @@ import {
   InteractionService,
   type TalismanStamp,
 } from './services/interaction.service';
+import {
+  BuyoutService,
+  type BuyoutRespondAction,
+  type BuyoutTimeoutResult,
+} from './services/buyout.service';
 import { CardAction, GameCard } from './constants/board.constant';
 import { WsThrottlerGuard } from './guards/ws-throttler.guard';
 import { LatencyLoggingInterceptor } from './guards/latency-logging.interceptor';
@@ -53,6 +58,7 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
     private readonly wsThrottlerGuard: WsThrottlerGuard,
     private readonly chatService: ChatService,
     private readonly interactionService: InteractionService,
+    @Optional() private readonly buyoutService?: BuyoutService,
   ) {
     this.interactionService.registerActiveRoomChecker((sessionId) =>
       this.hasActiveSocketsInRoom(sessionId),
@@ -333,8 +339,14 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
           rentAmount: result.rentAmount,
           payerNewBalance: result.payerNewBalance,
           ownerNewBalance: result.ownerNewBalance,
-          nextTurnId: result.nextTurnId,
+          nextTurnId: result.buyoutOffer ? null : result.nextTurnId,
+          buyoutOffer: result.buyoutOffer ?? null,
         });
+        if (result.buyoutOffer) {
+          this.server
+            .to(gameSessionId)
+            .emit('BUYOUT_OFFER_AVAILABLE', result.buyoutOffer);
+        }
       }
 
       return { status: 'success', event: 'PAY_RENT' };
@@ -410,6 +422,7 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
       const { gameSessionId } = payload;
       await this.roomService.resetGame(gameSessionId);
       this.turnService.clearTurnTransitionLock(gameSessionId);
+      this.buyoutService?.clearRoom(gameSessionId);
       this.chatService.clearRoom(gameSessionId);
       this.interactionService.clearRoom(gameSessionId);
 
@@ -452,6 +465,132 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
       }
 
       return { status: 'success', event: 'TOGGLE_READY', ...result };
+    } catch (error: unknown) {
+      return { status: 'error', message: getErrorMessage(error) };
+    }
+  }
+
+  private emitBuyoutTimeout(
+    gameSessionId: string,
+    timeoutResult: BuyoutTimeoutResult,
+  ) {
+    this.server.to(gameSessionId).emit('BUYOUT_CANCELLED', {
+      reason: 'TIMEOUT',
+      tileId: timeoutResult.tileId,
+      tileName: timeoutResult.tileName,
+      buyerId: timeoutResult.buyerId,
+      sellerId: timeoutResult.sellerId,
+    });
+    this.emitTurnEnded(gameSessionId, {
+      nextTurnId: timeoutResult.nextTurnId,
+      transitionDelayMs: timeoutResult.transitionDelayMs,
+    });
+  }
+
+  @SubscribeMessage('INITIATE_BUYOUT')
+  async handleInitiateBuyout(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() payload: { gameSessionId: string; playerId: string },
+  ) {
+    try {
+      if (!this.buyoutService) {
+        throw new Error('Dịch vụ mua lại đất chưa sẵn sàng');
+      }
+      const { gameSessionId, playerId } = payload;
+      const result = await this.buyoutService.initiateBuyout(
+        gameSessionId,
+        playerId,
+        (timeoutRes) => this.emitBuyoutTimeout(gameSessionId, timeoutRes),
+      );
+      this.server
+        .to(gameSessionId)
+        .emit('BUYOUT_NEGOTIATION_UPDATED', result.negotiation);
+      return { status: 'success', event: 'INITIATE_BUYOUT', ...result };
+    } catch (error: unknown) {
+      return { status: 'error', message: getErrorMessage(error) };
+    }
+  }
+
+  @SubscribeMessage('SKIP_BUYOUT')
+  async handleSkipBuyout(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() payload: { gameSessionId: string; playerId: string },
+  ) {
+    try {
+      if (!this.buyoutService) {
+        throw new Error('Dịch vụ mua lại đất chưa sẵn sàng');
+      }
+      const { gameSessionId, playerId } = payload;
+      const res = await this.buyoutService.skipBuyout(gameSessionId, playerId);
+      this.server.to(gameSessionId).emit('BUYOUT_CANCELLED', {
+        reason: 'SKIPPED',
+        buyerId: playerId,
+      });
+      this.emitTurnEnded(gameSessionId, {
+        nextTurnId: res.nextTurnId,
+        transitionDelayMs: res.transitionDelayMs,
+      });
+      return { status: 'success', event: 'SKIP_BUYOUT' };
+    } catch (error: unknown) {
+      return { status: 'error', message: getErrorMessage(error) };
+    }
+  }
+
+  @SubscribeMessage('RESPOND_BUYOUT')
+  async handleRespondBuyout(
+    @ConnectedSocket() client: Socket,
+    @MessageBody()
+    payload: {
+      gameSessionId: string;
+      playerId: string;
+      action: BuyoutRespondAction;
+      newPrice?: number;
+    },
+  ) {
+    try {
+      if (!this.buyoutService) {
+        throw new Error('Dịch vụ mua lại đất chưa sẵn sàng');
+      }
+      const { gameSessionId, playerId, action, newPrice } = payload;
+      const res = await this.buyoutService.respondBuyout(
+        gameSessionId,
+        playerId,
+        action,
+        newPrice,
+        (timeoutRes) => this.emitBuyoutTimeout(gameSessionId, timeoutRes),
+      );
+
+      if (res.status === 'COUNTERED') {
+        this.server
+          .to(gameSessionId)
+          .emit('BUYOUT_NEGOTIATION_UPDATED', res.negotiation);
+      } else if (res.status === 'ACCEPTED') {
+        this.server.to(gameSessionId).emit('BUYOUT_COMPLETED', res);
+        this.emitTurnEnded(gameSessionId, {
+          nextTurnId: res.nextTurnId,
+          transitionDelayMs: res.transitionDelayMs,
+        });
+      } else {
+        this.server.to(gameSessionId).emit('BUYOUT_CANCELLED', {
+          reason: 'REJECTED',
+          tileId: res.tileId,
+          tileName: res.tileName,
+          buyerId: res.buyerId,
+          sellerId: res.sellerId,
+          rejectedBy: res.rejectedBy,
+        });
+        this.emitTurnEnded(gameSessionId, {
+          nextTurnId: res.nextTurnId,
+          transitionDelayMs: res.transitionDelayMs,
+        });
+      }
+
+      return {
+        ...res,
+        resultStatus: res.status,
+        status: 'success',
+        event: 'RESPOND_BUYOUT',
+      };
     } catch (error: unknown) {
       return { status: 'error', message: getErrorMessage(error) };
     }

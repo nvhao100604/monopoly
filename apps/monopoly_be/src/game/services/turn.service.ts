@@ -1,9 +1,10 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { GameEngineService } from '../engine/game-engine.service';
 import { TransactionLedgerService } from './transaction-ledger.service';
 import { rollWeightedDice, type TalismanStamp } from './interaction.service';
+import { RoomStateStore } from './room-state.store';
 import {
   BOARD_CELLS,
   CellType,
@@ -23,6 +24,7 @@ export class TurnService {
     private readonly prisma: PrismaService,
     private readonly engine: GameEngineService,
     private readonly ledger: TransactionLedgerService,
+    @Optional() private readonly stateStore?: RoomStateStore,
   ) {}
 
   setTurnTransitionLock(
@@ -84,6 +86,14 @@ export class TurnService {
 
       if (!boardState || boardState.currentTurnId !== playerId) {
         throw new Error('Không phải lượt của bạn');
+      }
+      if (
+        boardState.state === 'WAITING_BUYOUT_OFFER' ||
+        boardState.state === 'NEGOTIATING_BUYOUT'
+      ) {
+        throw new Error(
+          'Đang trong quá trình thương lượng mua lại đất, chưa thể tung xúc xắc',
+        );
       }
       if (boardState.state !== 'WAITING_ROLL') {
         throw new Error('Còn hành động đang chờ xử lý, chưa thể tung xúc xắc');
@@ -502,12 +512,63 @@ export class TurnService {
     gameSessionId: string,
     nextTurnId: string,
     requesterPlayerId?: string,
+    options?: { bypassBuyoutLock?: boolean },
   ): Promise<{ changed: boolean; transitionDelayMs: number }> {
+    const hotRoom = this.stateStore?.getRoom(gameSessionId);
+    if (hotRoom) {
+      if (
+        !options?.bypassBuyoutLock &&
+        (hotRoom.boardState.state === 'WAITING_BUYOUT_OFFER' ||
+          hotRoom.boardState.state === 'NEGOTIATING_BUYOUT')
+      ) {
+        return { changed: false, transitionDelayMs: 0 };
+      }
+      if (
+        requesterPlayerId &&
+        hotRoom.boardState.currentTurnId &&
+        hotRoom.boardState.currentTurnId !== requesterPlayerId
+      ) {
+        return { changed: false, transitionDelayMs: 0 };
+      }
+
+      const isSwitchingPlayer =
+        !hotRoom.boardState.currentTurnId ||
+        hotRoom.boardState.currentTurnId !== nextTurnId;
+
+      hotRoom.boardState.currentTurnId = nextTurnId;
+      hotRoom.boardState.state = 'WAITING_ROLL';
+      hotRoom.boardState.pendingActionData = null;
+
+      const transitionDelayMs = isSwitchingPlayer
+        ? TURN_TRANSITION_DELAY_MS
+        : 0;
+      if (transitionDelayMs > 0) {
+        this.setTurnTransitionLock(gameSessionId, transitionDelayMs);
+      }
+
+      // Mốc kết thúc lượt: kích hoạt ghi nền ngay qua hàng đợi tuần tự (không chặn emit Socket.IO)
+      this.stateStore?.markDirty(gameSessionId, {
+        boardState: true,
+        immediate: true,
+      });
+
+      return { changed: true, transitionDelayMs };
+    }
+
     const boardState = this.prisma.boardState?.findUnique
       ? await this.prisma.boardState.findUnique({
           where: { gameSessionId },
         })
       : null;
+
+    if (
+      !options?.bypassBuyoutLock &&
+      boardState &&
+      (boardState.state === 'WAITING_BUYOUT_OFFER' ||
+        boardState.state === 'NEGOTIATING_BUYOUT')
+    ) {
+      return { changed: false, transitionDelayMs: 0 };
+    }
 
     if (
       requesterPlayerId &&

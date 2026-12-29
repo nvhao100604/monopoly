@@ -180,7 +180,10 @@ export class PropertyService {
       }
 
       const owner = prop?.ownerId
-        ? await tx.player.findUnique({ where: { id: prop.ownerId } })
+        ? await tx.player.findUnique({
+            where: { id: prop.ownerId },
+            include: { user: { select: { username: true } } },
+          })
         : null;
 
       if (
@@ -247,7 +250,45 @@ export class PropertyService {
         data: { balance: owner.balance + rentAmount },
       });
 
-      if (boardState && boardState.state !== 'WAITING_ROLL') {
+      // Kiểm tra điều kiện được phép đề nghị mua lại đất:
+      // Chỉ áp dụng cho ô đất màu (PROPERTY), không bị thế chấp, chưa xây khách sạn (hotels === 0)
+      // và người mua còn đủ số dư cho giá mua lại mặc định = 2 * (price + houses * housePrice)
+      const baseBuyoutPrice =
+        cell.type === CellType.PROPERTY &&
+        !prop.isMortgaged &&
+        prop.hotels === 0
+          ? 2 * ((cell.price || 0) + prop.houses * (cell.housePrice || 50))
+          : 0;
+      const canOfferBuyout =
+        baseBuyoutPrice > 0 &&
+        updatedPayer.balance >= baseBuyoutPrice &&
+        nextTurnId !== null;
+
+      const buyoutOffer = canOfferBuyout
+        ? {
+            type: 'BUYOUT_OFFER' as const,
+            tileId: position,
+            tileName: cell.name,
+            houses: prop.houses,
+            buyerId: playerId,
+            sellerId: prop.ownerId,
+            sellerUsername: owner.user?.username || 'Chủ đất',
+            basePrice: baseBuyoutPrice,
+            buyerBalance: updatedPayer.balance,
+            nextTurnId: nextTurnId,
+          }
+        : null;
+
+      if (buyoutOffer) {
+        await tx.boardState.update({
+          where: { gameSessionId },
+          data: {
+            currentTurnId: playerId,
+            state: 'WAITING_BUYOUT_OFFER',
+            pendingActionData: JSON.stringify(buyoutOffer),
+          },
+        });
+      } else if (boardState && boardState.state !== 'WAITING_ROLL') {
         await tx.boardState.update({
           where: { gameSessionId },
           data: {
@@ -265,6 +306,7 @@ export class PropertyService {
         ownerId: prop.ownerId,
         nextTurnId,
         skipped: false,
+        buyoutOffer,
       };
     });
 

@@ -12,6 +12,8 @@ import { RoomCleanupScheduler } from './services/room-cleanup.scheduler';
 import { TransactionLedgerService } from './services/transaction-ledger.service';
 import { ChatService } from './services/chat.service';
 import { InteractionService } from './services/interaction.service';
+import { RoomStateStore } from './services/room-state.store';
+import { BuyoutService } from './services/buyout.service';
 
 @Module({
   controllers: [GameController],
@@ -28,6 +30,8 @@ import { InteractionService } from './services/interaction.service';
     TransactionLedgerService,
     ChatService,
     InteractionService,
+    RoomStateStore,
+    BuyoutService,
   ],
   exports: [
     RoomService,
@@ -36,6 +40,8 @@ import { InteractionService } from './services/interaction.service';
     ActionService,
     ChatService,
     InteractionService,
+    RoomStateStore,
+    BuyoutService,
   ],
 })
 export class GameModule {}

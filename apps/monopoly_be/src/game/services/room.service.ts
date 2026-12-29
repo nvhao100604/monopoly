@@ -1,6 +1,7 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { RoomStateStore } from './room-state.store';
 
 type PrismaTx = Prisma.TransactionClient;
 
@@ -64,7 +65,10 @@ export type VoteEndGameResult =
 
 @Injectable()
 export class RoomService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly stateStore?: RoomStateStore,
+  ) {}
 
   async joinRoom(
     username: string,
@@ -88,6 +92,7 @@ export class RoomService {
       if (roomId) {
         session = await tx.gameSession.findUnique({ where: { id: roomId } });
         if (!session) {
+          this.stateStore?.assertCanCreateRoom(roomId);
           session = await tx.gameSession.create({
             data: { id: roomId, status: 'WAITING' },
           });
@@ -116,6 +121,7 @@ export class RoomService {
           },
         });
         if (!session) {
+          this.stateStore?.assertCanCreateRoom();
           session = await tx.gameSession.create({
             data: { status: 'WAITING' },
           });
@@ -260,6 +266,71 @@ export class RoomService {
    * trộn ngẫu nhiên thứ tự lượt (turnOrder = 1..N), chuyển GameSession sang PLAYING và gán lượt đầu cho người số 1.
    */
   async togglePlayerReady(gameSessionId: string, playerId: string) {
+    // Hot-path trên RAM: TOGGLE_READY ở sảnh chờ không ghi xuống Neon DB;
+    // chỉ đồng bộ nền khi đủ >= 2 người & 100% sẵn sàng chuyển sang PLAYING.
+    const hotRoom = this.stateStore?.getRoom(gameSessionId);
+    if (hotRoom) {
+      if (hotRoom.status !== 'WAITING') {
+        throw new Error(
+          'Trận đấu đã bắt đầu, không thể đổi trạng thái Sẵn sàng',
+        );
+      }
+      const hotPlayer = hotRoom.players.get(playerId);
+      if (!hotPlayer || hotPlayer.role !== 'PLAYER' || hotPlayer.isBankrupt) {
+        throw new NotFoundException('Người chơi không hợp lệ trong phòng này');
+      }
+
+      hotPlayer.isReady = !hotPlayer.isReady;
+      hotRoom.lastActivityAt = Date.now();
+
+      const activePlayers = Array.from(hotRoom.players.values())
+        .filter((p) => p.role === 'PLAYER' && !p.isBankrupt)
+        .sort((a, b) => a.turnOrder - b.turnOrder);
+      const readyCount = activePlayers.filter((p) => p.isReady).length;
+      const totalPlayers = activePlayers.length;
+
+      if (totalPlayers >= 2 && readyCount === totalPlayers) {
+        const shuffled = shuffleTurnOrder(activePlayers);
+        const dirtyPlayerIds: string[] = [];
+        for (let i = 0; i < shuffled.length; i++) {
+          shuffled[i].turnOrder = i + 1;
+          dirtyPlayerIds.push(shuffled[i].id);
+        }
+
+        const firstTurnId = shuffled[0].id;
+        hotRoom.status = 'PLAYING';
+        hotRoom.boardState.currentTurnId = firstTurnId;
+        hotRoom.boardState.state = 'WAITING_ROLL';
+        hotRoom.boardState.pendingActionData = null;
+
+        this.stateStore?.markDirty(gameSessionId, {
+          playerIds: dirtyPlayerIds,
+          boardState: true,
+          sessionStatus: true,
+          immediate: true,
+        });
+
+        const payload = this.stateStore?.toGameStatePayload(hotRoom);
+        return {
+          gameStarted: true as const,
+          gameStatus: 'PLAYING' as const,
+          players: payload?.players ?? [],
+          currentTurnId: firstTurnId,
+          readyCount,
+          totalPlayers,
+        };
+      }
+
+      return {
+        gameStarted: false as const,
+        gameStatus: 'WAITING' as const,
+        playerId,
+        isReady: hotPlayer.isReady,
+        readyCount,
+        totalPlayers,
+      };
+    }
+
     return this.prisma.$transaction(async (tx: PrismaTx) => {
       const session = await tx.gameSession.findUnique({
         where: { id: gameSessionId },
@@ -463,6 +534,15 @@ export class RoomService {
   }
 
   async getGameState(gameSessionId: string) {
+    const hotRoom = this.stateStore?.getRoom(gameSessionId);
+    if (hotRoom && hotRoom.boardState.state !== 'GAME_OVER') {
+      const payload = this.stateStore!.toGameStatePayload(hotRoom);
+      return {
+        ...payload,
+        matchHistory: null,
+      };
+    }
+
     const boardState = await this.prisma.boardState.findUnique({
       where: { gameSessionId },
     });
@@ -495,6 +575,7 @@ export class RoomService {
   }
 
   async deleteRoom(gameSessionId: string) {
+    this.stateStore?.evictRoom(gameSessionId);
     return this.prisma.$transaction(async (tx: PrismaTx) => {
       await tx.property.deleteMany({ where: { gameSessionId } });
       await tx.transaction.deleteMany({ where: { gameSessionId } });
@@ -506,6 +587,7 @@ export class RoomService {
   }
 
   async resetGame(gameSessionId: string) {
+    this.stateStore?.evictRoom(gameSessionId);
     return this.prisma.$transaction(async (tx: PrismaTx) => {
       await tx.property.deleteMany({ where: { gameSessionId } });
       await tx.transaction.deleteMany({ where: { gameSessionId } });

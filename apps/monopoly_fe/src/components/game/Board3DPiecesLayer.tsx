@@ -1861,7 +1861,14 @@ export const Board3DPiecesLayer: React.FC<Board3DPiecesLayerProps> = ({
     };
 
     const runSingleMove = async (pid: string, data: any) => {
-      const fromPos = visualPositionsRef.current[pid] ?? 0;
+      const fromPos =
+        typeof data.fromPosition === 'number'
+          ? data.fromPosition
+          : (visualPositionsRef.current[pid] ?? 0);
+      if (visualPositionsRef.current[pid] !== fromPos) {
+        visualPositionsRef.current[pid] = fromPos;
+        setVisualPositions((prev) => ({ ...prev, [pid]: fromPos }));
+      }
       const isCardMove = Boolean(data.isCardEffect);
       // Chỉ kích hoạt nhảy vào tù / đi lùi theo thẻ khi người chơi ĐÃ xác nhận thẻ (isCardEffect === true),
       // tránh nhảy nhầm vào ô 10 ngay ở lượt đổ xúc xắc vừa đáp lên ô Cơ Hội / Khí Vận.
@@ -1955,12 +1962,12 @@ export const Board3DPiecesLayer: React.FC<Board3DPiecesLayerProps> = ({
 
         for (const pos of path1) {
           const isLanding = stepCounter === totalSteps - 1;
-          await stepTo(pos, 250, moveBack1, stepCounter++, isLanding);
+          await stepTo(pos, isLanding ? 300 : 250, moveBack1, stepCounter++, isLanding);
         }
 
         for (const pos of path2) {
           const isLanding = stepCounter === totalSteps - 1;
-          await stepTo(pos, 250, isMoveBack, stepCounter++, isLanding);
+          await stepTo(pos, isLanding ? 300 : 250, isMoveBack, stepCounter++, isLanding);
         }
       }
 

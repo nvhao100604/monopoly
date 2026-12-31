@@ -14,12 +14,15 @@ import type {
   ActiveNegotiationPayload,
   BuyoutOfferPayload,
 } from '@/game/services/socket.service';
+import { GamePopupShell } from './GamePopupShell';
 
 interface BuyoutNegotiationModalProps {
   buyoutOffer: BuyoutOfferPayload | null;
   negotiation: ActiveNegotiationPayload | null;
   currentPlayerId: string;
   isSpectator: boolean;
+  hidden?: boolean;
+  onMinimize?: () => void;
   onInitiateBuyout: () => void;
   onSkipBuyout: () => void;
   onRespondBuyout: (
@@ -33,6 +36,8 @@ export const BuyoutNegotiationModal: React.FC<BuyoutNegotiationModalProps> = ({
   negotiation,
   currentPlayerId,
   isSpectator,
+  hidden = false,
+  onMinimize,
   onInitiateBuyout,
   onSkipBuyout,
   onRespondBuyout,
@@ -73,26 +78,20 @@ export const BuyoutNegotiationModal: React.FC<BuyoutNegotiationModalProps> = ({
     const balanceAfter = buyoutOffer.buyerBalance - buyoutOffer.basePrice;
 
     return (
-      <div className="fixed inset-0 z-[150] bg-slate-950/55 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4">
-        <div className="bg-modal-tactile rounded-2xl max-w-sm w-full max-h-[calc(100dvh-16px)] flex flex-col overflow-hidden text-slate-900">
-          <div className="px-5 pt-4 pb-3 border-b border-[#e8e3d9] flex items-center justify-between gap-2 shrink-0">
-            <div className="flex items-center gap-2 min-w-0">
-              <Handshake className="w-5 h-5 text-emerald-700 shrink-0" />
-              <h3 className="font-display font-bold text-base sm:text-lg text-slate-900 truncate">
-                Mua lại đất đối thủ
-              </h3>
-            </div>
-            <button
-              type="button"
-              onClick={onSkipBuyout}
-              title="Bỏ qua và đóng lượt"
-              className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-500 hover:text-slate-900 hover:bg-[#efeae0] transition-colors cursor-pointer shrink-0"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-
-          <div className="p-4 sm:p-5 space-y-3.5 overflow-y-auto custom-scrollbar flex-1 min-h-0">
+      <GamePopupShell
+        title={
+          <>
+            <Handshake className="w-5 h-5 text-emerald-700 shrink-0" />
+            <span className="truncate">Mua lại đất đối thủ</span>
+          </>
+        }
+        hidden={hidden}
+        onMinimize={onMinimize}
+        onClose={onSkipBuyout}
+        closeTitle="Bỏ qua và đóng lượt"
+        cardClassName="text-slate-900"
+        bodyClassName="p-4 sm:p-5 space-y-3.5 overflow-y-auto custom-scrollbar flex-1 min-h-0"
+      >
             <div className="bg-inset-well rounded-xl p-3.5 space-y-1.5">
               <div className="flex items-center gap-1.5 text-slate-900 font-display font-black text-lg">
                 <Building2 className="w-4 h-4 text-emerald-700 shrink-0" />
@@ -147,9 +146,7 @@ export const BuyoutNegotiationModal: React.FC<BuyoutNegotiationModalProps> = ({
                 <span>Mua lại (${buyoutOffer.basePrice.toLocaleString()})</span>
               </button>
             </div>
-          </div>
-        </div>
-      </div>
+      </GamePopupShell>
     );
   }
 
@@ -215,29 +212,30 @@ export const BuyoutNegotiationModal: React.FC<BuyoutNegotiationModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-[150] bg-slate-950/55 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4">
-      <div className="bg-modal-tactile rounded-2xl max-w-sm w-full max-h-[calc(100dvh-16px)] flex flex-col overflow-hidden text-slate-900">
-        {/* Header phẳng */}
-        <div className="px-5 pt-4 pb-3 border-b border-[#e8e3d9] flex items-center justify-between gap-2 shrink-0">
-          <div className="flex items-center gap-2 min-w-0">
-            <Handshake className="w-5 h-5 text-amber-700 shrink-0" />
-            <h3 className="font-display font-bold text-base sm:text-lg text-slate-900 truncate">
-              Thương lượng mua đất
-            </h3>
-          </div>
-          <span
-            className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-display font-bold tabular-nums shrink-0 ${
-              remainingSec <= 5
-                ? 'bg-red-100 text-red-700'
-                : 'bg-[#f4f1ea] text-slate-700'
-            }`}
-          >
-            <Clock className="w-3.5 h-3.5" />
-            {remainingSec}s
-          </span>
-        </div>
-
-        <div className="p-4 sm:p-5 space-y-3.5 overflow-y-auto custom-scrollbar flex-1 min-h-0">
+    <GamePopupShell
+      title={
+        <>
+          <Handshake className="w-5 h-5 text-amber-700 shrink-0" />
+          <span className="truncate">Thương lượng mua đất</span>
+        </>
+      }
+      headerExtra={
+        <span
+          className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-display font-bold tabular-nums shrink-0 ${
+            remainingSec <= 5
+              ? 'bg-red-100 text-red-700'
+              : 'bg-[#f4f1ea] text-slate-700'
+          }`}
+        >
+          <Clock className="w-3.5 h-3.5" />
+          {remainingSec}s
+        </span>
+      }
+      hidden={hidden}
+      onMinimize={onMinimize}
+      cardClassName="text-slate-900"
+      bodyClassName="p-4 sm:p-5 space-y-3.5 overflow-y-auto custom-scrollbar flex-1 min-h-0"
+    >
           {/* Thông tin ô đất */}
           <div className="bg-inset-well rounded-xl p-3 flex items-center justify-between gap-2">
             <div className="min-w-0">
@@ -377,8 +375,6 @@ export const BuyoutNegotiationModal: React.FC<BuyoutNegotiationModalProps> = ({
               </div>
             </>
           )}
-        </div>
-      </div>
-    </div>
+    </GamePopupShell>
   );
 };

@@ -26,6 +26,7 @@ import { Board3DPiecesLayer } from './Board3DPiecesLayer';
 import { AnimatedBalance } from './AnimatedBalance';
 import { ActivityLogPanel, ActivityLogItem, DrawerTab } from './ActivityLogPanel';
 import { FlyingCardModal } from './FlyingCardModal';
+import { GamePopupShell } from './GamePopupShell';
 import { SettingsModal } from './SettingsModal';
 import { TutorialPanel, TutorToggleButton } from './TutorialPanel';
 import { useTutorialState } from '@/game/hooks/useTutorialState';
@@ -78,7 +79,6 @@ import {
   Wrench,
   Clock,
   X,
-  Minimize2,
   Maximize2,
   Wallet,
   Settings,
@@ -107,6 +107,7 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
   } = useTutorialState({ enableAutoOpenOnFirstVisit: true });
   const [isRolling, setIsRolling] = useState(false);
   const [isPawnAnimating, setIsPawnAnimating] = useState(false);
+  const [animatingPlayerId, setAnimatingPlayerId] = useState<string | null>(null);
   const [goFlushSignal, setGoFlushSignal] = useState(0);
   const [players, setPlayers] = useState<any[]>([]);
   const [gameStatus, setGameStatus] = useState<'WAITING' | 'PLAYING' | 'FINISHED'>('WAITING');
@@ -635,6 +636,7 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
     ));
 
     setIsPawnAnimating(true);
+    setAnimatingPlayerId(data.playerId ?? null);
     window.dispatchEvent(new CustomEvent('startPlayerMove', { detail: data }));
 
     if (data.passedGo) {
@@ -712,6 +714,12 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
         } catch (e) {
           console.error('Failed to parse ranking data on sync', e);
         }
+        return;
+      }
+
+      // Nếu đang quay xúc xắc hoặc quân cờ đang di chuyển tới ô đích, không mở sớm popup hành động —
+      // để `onAnimationDone` tự mở popup đúng lúc quân cờ đáp xuống ô.
+      if (dice3DDataRef.current?.isOpen || pendingMoveDataRef.current) {
         return;
       }
 
@@ -1006,6 +1014,15 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
         );
       }
 
+      // Lưu vị trí cũ trước khi cập nhật players để Board3DPiecesLayer luôn đi đủ bước (tránh nhảy thẳng tới đích rồi mở popup sớm)
+      const previousPlayerPosition = playersRef.current.find(
+        (p) => p.id === data.playerId,
+      )?.position;
+      const moveData =
+        typeof previousPlayerPosition === 'number'
+          ? { ...data, fromPosition: previousPlayerPosition }
+          : data;
+
       // Luôn cập nhật position, balance, jailTurns, rollCount mới nhất vào players ngay lập tức (không phụ thuộc animation/pendingMoveDataRef)
       const extraBalances = new Map<string, number>();
       if (Array.isArray(data.updatedBalances)) {
@@ -1033,7 +1050,7 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
       }));
 
       // Lưu data vào ref — sẽ xử lý modal ô đất khi animation xong
-      pendingMoveDataRef.current = data;
+      pendingMoveDataRef.current = moveData;
 
       // Nếu là di chuyển/xử lý do thẻ bài thì đóng ngay Card Modal (kể cả khi tab đang ở nền)
       if (data.isCardEffect) {
@@ -1047,7 +1064,7 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
         dice3DDataRef.current = null;
         setDice3DData(null);
         window.dispatchEvent(
-          new CustomEvent('startPlayerMove', { detail: { ...data, skipAnimation: true } }),
+          new CustomEvent('startPlayerMove', { detail: { ...moveData, skipAnimation: true } }),
         );
         return;
       }
@@ -1055,7 +1072,8 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
       // Nếu là di chuyển do thẻ bài hoặc không có xúc xắc thì không chạy animation xúc xắc
       if (data.isCardEffect || (!data.diceResult && !data.forceStayInJail)) {
         setIsPawnAnimating(true);
-        window.dispatchEvent(new CustomEvent('startPlayerMove', { detail: data }));
+        setAnimatingPlayerId(data.playerId ?? null);
+        window.dispatchEvent(new CustomEvent('startPlayerMove', { detail: moveData }));
         if (data.passedGo) {
           const playerName = playersRef.current.find(p => p.id === data.playerId)?.user?.username || 'Ai đó';
           pushEventLog(`${playerName} qua ô Bắt Đầu (+$200)`, 'success', { skipToast: true });
@@ -1077,7 +1095,7 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
         isOpen: true,
         dice1: d1,
         dice2: d2,
-        moveData: data,
+        moveData,
       };
       dice3DDataRef.current = nextDice;
       setDice3DData(nextDice);
@@ -2049,6 +2067,7 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
       if (donePlayerId && donePlayerId !== data.playerId) return;
       pendingMoveDataRef.current = null;
       setIsPawnAnimating(false);
+      setAnimatingPlayerId(null);
 
       // Đảm bảo position luôn khớp newPosition
       setPlayers(prev => prev.map(p =>
@@ -2466,28 +2485,53 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
     !isSpectator &&
     (currentTurnPlayer?.jailTurns ?? 0) > 0;
 
+  const isBuyoutOfferModalOpen = Boolean(
+    buyoutOffer &&
+      !activeNegotiation &&
+      !isSpectator &&
+      buyoutOffer.buyerId === currentPlayerId,
+  );
+  const isBuyoutNegotiationModalOpen = Boolean(
+    activeNegotiation &&
+      !isSpectator &&
+      (activeNegotiation.responderId === currentPlayerId ||
+        activeNegotiation.proposerId === currentPlayerId),
+  );
+
   const activeMinimizableModal: { key: string; label: string } | null = isAuctionModalOpen
     ? { key: `auction-${auctionData?.position ?? ''}`, label: 'Phiên đấu giá' }
-    : activeCard
+    : isBuyoutNegotiationModalOpen && activeNegotiation
       ? {
-          key: `card-${activeCard.type}-${activeCard.id ?? activeCard.text ?? ''}`,
-          label: activeCard.type === 'CHANCE' ? 'Thẻ Cơ Hội' : 'Thẻ Khí Vận',
+          key: `buyout-neg-${activeNegotiation.tileId}-${activeNegotiation.round}`,
+          label: 'Thương lượng mua đất',
         }
-      : utilityRollPending || utilityRollResult
+      : isBuyoutOfferModalOpen && buyoutOffer
         ? {
-            key: `utility-${utilityRollPending?.position ?? utilityRollResult?.position ?? ''}`,
-            label: 'Tiền Điện / Nước',
+            key: `buyout-offer-${buyoutOffer.tileId}`,
+            label: 'Mua lại đất',
           }
-        : taxPopup
-          ? { key: `tax-${taxPopup.title}-${taxPopup.amount}`, label: taxPopup.title }
-          : isJailModalOpen
-            ? { key: `jail-${currentTurnId ?? ''}`, label: 'Đang ở tù' }
-            : currentLandedCell
+        : voteEndData?.isOpen
+          ? { key: 'vote-end-game', label: 'Bỏ phiếu nghỉ game' }
+          : activeCard
+            ? {
+                key: `card-${activeCard.type}-${activeCard.id ?? activeCard.text ?? ''}`,
+                label: activeCard.type === 'CHANCE' ? 'Thẻ Cơ Hội' : 'Thẻ Khí Vận',
+              }
+            : utilityRollPending || utilityRollResult
               ? {
-                  key: `property-${currentLandedCell.position}-${currentPropertyOwnerId ?? 'sale'}`,
-                  label: currentLandedCell.name || 'Chi tiết ô đất',
+                  key: `utility-${utilityRollPending?.position ?? utilityRollResult?.position ?? ''}`,
+                  label: 'Tiền Điện / Nước',
                 }
-              : null;
+              : taxPopup
+                ? { key: `tax-${taxPopup.title}-${taxPopup.amount}`, label: taxPopup.title }
+                : isJailModalOpen
+                  ? { key: `jail-${currentTurnId ?? ''}`, label: 'Đang ở tù' }
+                  : currentLandedCell
+                    ? {
+                        key: `property-${currentLandedCell.position}-${currentPropertyOwnerId ?? 'sale'}`,
+                        label: currentLandedCell.name || 'Chi tiết ô đất',
+                      }
+                    : null;
 
   const activeModalKey = activeMinimizableModal?.key ?? null;
   useEffect(() => {
@@ -3006,7 +3050,10 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
             currentTurnId={currentTurnId}
             rotX={rotX}
             rotZ={rotZ}
-            pendingDicePlayerId={dice3DData?.isOpen ? dice3DData.moveData?.playerId ?? null : null}
+            pendingDicePlayerId={
+              (dice3DData?.isOpen ? dice3DData.moveData?.playerId ?? null : null) ??
+              (isPawnAnimating ? animatingPlayerId : null)
+            }
             highlightedPosition={hoveredAssetPos}
             speechBubbles={speechBubbles}
             talismans={activeTalismans}
@@ -3924,54 +3971,42 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
             hidden={isModalMinimized}
             nonBlocking={!isMyActionTurn}
           >
-            <div className="bg-modal-tactile rounded-2xl w-full max-h-[calc(100dvh-16px)] flex flex-col overflow-hidden text-center relative">
-              <div
-                className={`px-4 sm:px-5 ${
-                  isShortScreen ? 'pt-3 pb-2' : 'pt-5 pb-3'
-                } border-b border-[#e8e3d9] flex items-center justify-between gap-2 shrink-0`}
-              >
-                <div
-                  className={`font-display font-bold text-lg flex items-center gap-2 ${
+            <GamePopupShell
+              embedded
+              compact={isShortScreen}
+              title={
+                <span
+                  className={`flex items-center gap-2 ${
                     cardType === 'CHANCE' ? 'text-amber-700' : 'text-sky-700'
                   }`}
                 >
                   {cardType === 'CHANCE' ? (
                     <>
-                      <Sparkles className="w-5 h-5" /> Thẻ Cơ Hội
+                      <Sparkles className="w-5 h-5 shrink-0" /> Thẻ Cơ Hội
                     </>
                   ) : (
                     <>
-                      <Gift className="w-5 h-5" /> Thẻ Khí Vận
+                      <Gift className="w-5 h-5 shrink-0" /> Thẻ Khí Vận
                     </>
                   )}
-                </div>
-                <div className="flex items-center gap-1 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => setIsModalMinimized(true)}
-                    title="Thu gọn để xem bàn cờ"
-                    className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-500 hover:text-slate-900 hover:bg-[#efeae0] transition-colors cursor-pointer"
-                  >
-                    <Minimize2 className="w-4 h-4" />
-                  </button>
-                  {currentTurnId === currentPlayerId && !isSpectator && (
-                    <button
-                      type="button"
-                      onClick={handleAcknowledgeCard}
-                      title="Xác nhận thẻ và tiếp tục"
-                      className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-500 hover:text-slate-900 hover:bg-[#efeae0] transition-colors cursor-pointer"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              <div
-                className={`${
-                  isShortScreen ? 'p-3 space-y-2' : 'p-5 space-y-3.5'
-                } overflow-y-auto custom-scrollbar flex-1 min-h-0`}
-              >
+                </span>
+              }
+              onMinimize={() => setIsModalMinimized(true)}
+              onClose={
+                currentTurnId === currentPlayerId && !isSpectator
+                  ? handleAcknowledgeCard
+                  : undefined
+              }
+              closeTitle={
+                currentTurnId === currentPlayerId && !isSpectator
+                  ? 'Xác nhận thẻ và tiếp tục'
+                  : undefined
+              }
+              cardClassName="text-center"
+              bodyClassName={`${
+                isShortScreen ? 'p-3 space-y-2' : 'p-5 space-y-3.5'
+              } overflow-y-auto custom-scrollbar flex-1 min-h-0`}
+            >
                 {showMemeImg && (
                   <img
                     src={reaction.imageSrc}
@@ -4017,8 +4052,7 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
                     Đang chờ {currentTurnName} xác nhận...
                   </div>
                 )}
-              </div>
-            </div>
+            </GamePopupShell>
           </FlyingCardModal>
         );
       })()}
@@ -4037,45 +4071,25 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
         };
 
         return (
-          <div
-            className={`absolute inset-0 z-[105] items-center justify-center bg-slate-950/60 backdrop-blur-sm p-2 sm:p-4 ${
-              isModalMinimized ? 'hidden' : 'flex'
-            }`}
+          <GamePopupShell
+            title={
+              <>
+                <Coins className="w-5 h-5 text-red-600 shrink-0" />
+                <span className="truncate">{taxPopup.title}</span>
+              </>
+            }
+            positioning="absolute"
+            zIndexClassName="z-[105]"
+            hidden={isModalMinimized}
+            compact={isShortScreen}
+            onMinimize={() => setIsModalMinimized(true)}
+            onClose={handleConfirmTax}
+            closeTitle="Xác nhận nộp thuế và đóng lượt"
+            cardClassName="text-center"
+            bodyClassName={`${
+              isShortScreen ? 'p-3.5' : 'p-6'
+            } overflow-y-auto custom-scrollbar flex-1 min-h-0`}
           >
-            <div className="bg-modal-tactile rounded-2xl max-w-sm w-full max-h-[calc(100dvh-16px)] flex flex-col overflow-hidden text-center relative">
-              <div
-                className={`px-4 sm:px-6 ${
-                  isShortScreen ? 'pt-3 pb-2' : 'pt-5 pb-3'
-                } border-b border-[#e8e3d9] flex items-center justify-between gap-2 shrink-0`}
-              >
-                <div className="text-slate-900 font-display font-bold text-lg flex items-center gap-2 min-w-0">
-                  <Coins className="w-5 h-5 text-red-600 shrink-0" />
-                  <span className="truncate">{taxPopup.title}</span>
-                </div>
-                <div className="flex items-center gap-1 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => setIsModalMinimized(true)}
-                    title="Thu gọn để xem bàn cờ"
-                    className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-500 hover:text-slate-900 hover:bg-[#efeae0] transition-colors cursor-pointer"
-                  >
-                    <Minimize2 className="w-4 h-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleConfirmTax}
-                    title="Xác nhận nộp thuế và đóng lượt"
-                    className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-500 hover:text-slate-900 hover:bg-[#efeae0] transition-colors cursor-pointer"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
-              <div
-                className={`${
-                  isShortScreen ? 'p-3.5' : 'p-6'
-                } overflow-y-auto custom-scrollbar flex-1 min-h-0`}
-              >
                 <img
                   src="/images/cry.jpg"
                   alt="Nộp thuế"
@@ -4099,38 +4113,26 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
                 >
                   <Check className="w-5 h-5" /> ĐÃ HIỂU, ĐÓNG LƯỢT
                 </button>
-              </div>
-            </div>
-          </div>
+          </GamePopupShell>
         );
       })()}
 
       {/* ── Jail Options Modal ────────────────────────────────────────────── */}
       {isJailModalOpen && (
-        <div
-          className={`absolute inset-0 z-[100] items-center justify-center bg-slate-950/60 backdrop-blur-sm p-2 sm:p-4 ${
-            isModalMinimized ? 'hidden' : 'flex'
-          }`}
+        <GamePopupShell
+          title={
+            <span className="text-red-700 flex items-center gap-2">
+              <ShieldAlert className="w-5 h-5 shrink-0" /> Đang ở tù
+            </span>
+          }
+          positioning="absolute"
+          zIndexClassName="z-[100]"
+          hidden={isModalMinimized}
+          compact={isShortScreen}
+          onMinimize={() => setIsModalMinimized(true)}
+          cardClassName="text-center"
+          bodyClassName="overflow-y-auto custom-scrollbar flex-1 min-h-0"
         >
-          <div className="bg-modal-tactile rounded-2xl max-w-sm w-full max-h-[calc(100dvh-16px)] flex flex-col overflow-hidden text-center relative">
-            <div
-              className={`px-4 sm:px-6 ${
-                isShortScreen ? 'pt-3 pb-2' : 'pt-5 pb-3'
-              } border-b border-[#e8e3d9] flex items-center justify-between gap-2 shrink-0`}
-            >
-              <div className="text-red-700 font-display font-bold text-lg flex items-center gap-2">
-                <ShieldAlert className="w-5 h-5" /> Đang ở tù
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsModalMinimized(true)}
-                title="Thu gọn để xem bàn cờ"
-                className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-500 hover:text-slate-900 hover:bg-[#efeae0] transition-colors cursor-pointer shrink-0"
-              >
-                <Minimize2 className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="overflow-y-auto custom-scrollbar flex-1 min-h-0">
               <div className={`px-4 sm:px-6 ${isShortScreen ? 'pt-2.5 pb-1' : 'pt-4 pb-2'} flex flex-col items-center`}>
                 <img
                   src="/images/jail.jpg"
@@ -4156,9 +4158,7 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
                   </button>
                 </div>
               </div>
-            </div>
-          </div>
-        </div>
+        </GamePopupShell>
       )}
 
       {/* ── Property Modal ─────────────────────────────────────────────────── */}
@@ -4251,50 +4251,26 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
                   ];
 
           return (
-            <div
-              className={`absolute inset-0 z-[100] items-center justify-center p-2 sm:p-4 ${
-                isMyActionTurn
-                  ? 'bg-slate-950/60 backdrop-blur-sm'
-                  : 'pointer-events-none'
-              } ${isModalMinimized ? 'hidden' : 'flex'}`}
+            <GamePopupShell
+              title={
+                <span className="text-slate-500 font-bold text-xs uppercase tracking-widest flex items-center gap-1 min-w-0">
+                  {cell.type === 'UTILITY' ? <><Zap className="w-3.5 h-3.5 text-amber-500 inline shrink-0" /> Công Ty Tiện Ích</> : cell.type === 'RAILROAD' ? <><Train className="w-3.5 h-3.5 text-cyan-600 inline shrink-0" /> Ga Tàu</> : <><Building2 className="w-3.5 h-3.5 text-emerald-600 inline shrink-0" /> Khu Đất</>}
+                  {colorLabel && <span className="ml-2 text-slate-400 truncate">· {colorLabel}</span>}
+                </span>
+              }
+              positioning="absolute"
+              zIndexClassName="z-[100]"
+              hidden={isModalMinimized}
+              nonBlocking={!isMyActionTurn}
+              compact={isShortScreen}
+              onMinimize={() => setIsModalMinimized(true)}
+              onClose={quickCloseHandler ?? undefined}
+              closeTitle={quickCloseHandler ? 'Xác nhận và đóng lượt' : undefined}
+              cardClassName={!isMyActionTurn ? 'shadow-[0_24px_48px_rgba(15,23,42,0.22)]' : ''}
+              bodyClassName={`${
+                isShortScreen ? 'px-4 py-3 space-y-2' : 'px-6 pt-4 pb-6 space-y-3'
+              } overflow-y-auto custom-scrollbar flex-1 min-h-0`}
             >
-              <div
-                className={`bg-modal-tactile rounded-2xl w-full max-w-sm max-h-[calc(100dvh-16px)] flex flex-col overflow-hidden relative pointer-events-auto ${
-                  !isMyActionTurn ? 'shadow-[0_24px_48px_rgba(15,23,42,0.22)]' : ''
-                }`}
-              >
-                <div
-                  className={`${
-                    isShortScreen ? 'px-4 py-3 space-y-2' : 'px-6 pt-5 pb-6 space-y-3'
-                  } overflow-y-auto custom-scrollbar flex-1 min-h-0`}
-                >
-                  {/* Header mảnh: nhãn loại ô + thu gọn + đóng */}
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="text-slate-500 font-bold text-xs uppercase tracking-widest flex items-center gap-1 min-w-0">
-                      {cell.type === 'UTILITY' ? <><Zap className="w-3.5 h-3.5 text-amber-500 inline shrink-0" /> Công Ty Tiện Ích</> : cell.type === 'RAILROAD' ? <><Train className="w-3.5 h-3.5 text-cyan-600 inline shrink-0" /> Ga Tàu</> : <><Building2 className="w-3.5 h-3.5 text-emerald-600 inline shrink-0" /> Khu Đất</>}
-                      {colorLabel && <span className="ml-2 text-slate-400 truncate">· {colorLabel}</span>}
-                    </div>
-                    <div className="flex items-center gap-1 shrink-0 -mr-1">
-                      <button
-                        type="button"
-                        onClick={() => setIsModalMinimized(true)}
-                        title="Thu gọn để xem bàn cờ"
-                        className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-600 hover:text-slate-900 hover:bg-[#efe7d6] transition-colors cursor-pointer"
-                      >
-                        <Minimize2 className="w-4 h-4" />
-                      </button>
-                      {quickCloseHandler && (
-                        <button
-                          type="button"
-                          onClick={quickCloseHandler}
-                          title="Xác nhận và đóng lượt"
-                          className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-600 hover:text-slate-900 hover:bg-[#efe7d6] transition-colors cursor-pointer"
-                        >
-                          <X className="w-4 h-4" />
-                        </button>
-                      )}
-                    </div>
-                  </div>
 
                   {/* Meme khóc làm điểm nhấn chính */}
                   <div className="flex justify-center">
@@ -4401,58 +4377,34 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
                       Đang chờ {currentTurnName} trả tiền...
                     </div>
                   )}
-                </div>
-              </div>
-            </div>
+            </GamePopupShell>
           );
         }
 
         return (
-          <div
-            className={`absolute inset-0 z-[100] items-center justify-center p-2 sm:p-4 ${
-              isMyActionTurn
-                ? 'bg-slate-950/60 backdrop-blur-sm'
-                : 'pointer-events-none'
-            } ${isModalMinimized ? 'hidden' : 'flex'}`}
+          <GamePopupShell
+            title={
+              <span className="text-slate-500 font-bold text-xs uppercase tracking-widest flex items-center gap-1 min-w-0">
+                {cell.type === 'UTILITY' ? <><Zap className="w-3.5 h-3.5 text-amber-500 inline shrink-0" /> Công Ty Tiện Ích</> : cell.type === 'RAILROAD' ? <><Train className="w-3.5 h-3.5 text-cyan-600 inline shrink-0" /> Ga Tàu</> : <><Building2 className="w-3.5 h-3.5 text-emerald-600 inline shrink-0" /> Khu Đất</>}
+                {colorLabel && <span className="ml-2 text-slate-400 truncate">· {colorLabel}</span>}
+              </span>
+            }
+            positioning="absolute"
+            zIndexClassName="z-[100]"
+            maxWidthClassName={isDetailsExpanded ? 'max-w-lg' : 'max-w-sm'}
+            hidden={isModalMinimized}
+            nonBlocking={!isMyActionTurn}
+            compact={isShortScreen}
+            onMinimize={() => setIsModalMinimized(true)}
+            onClose={quickCloseHandler ?? undefined}
+            closeTitle={quickCloseHandler ? 'Xác nhận và đóng lượt' : undefined}
+            cardClassName={`transition-all duration-200 ${!isMyActionTurn ? 'shadow-[0_24px_48px_rgba(15,23,42,0.22)]' : ''}`}
+            bodyClassName={`${
+              isShortScreen ? 'p-4 space-y-2.5' : 'p-6 space-y-4'
+            } overflow-y-auto custom-scrollbar flex-1 min-h-0`}
           >
-            <div
-              className={`bg-modal-tactile rounded-2xl w-full max-h-[calc(100dvh-16px)] flex flex-col overflow-hidden relative transition-all duration-200 pointer-events-auto ${
-                isDetailsExpanded ? 'max-w-lg' : 'max-w-sm'
-              } ${!isMyActionTurn ? 'shadow-[0_24px_48px_rgba(15,23,42,0.22)]' : ''}`}
-            >
-              <div
-                className={`${
-                  isShortScreen ? 'p-4 space-y-2.5' : 'p-6 space-y-4'
-                } overflow-y-auto custom-scrollbar flex-1 min-h-0`}
-              >
                 {/* Header */}
                 <div>
-                  <div className="flex items-center justify-between gap-2 mb-1">
-                    <div className="text-slate-500 font-bold text-xs uppercase tracking-widest flex items-center gap-1 min-w-0">
-                      {cell.type === 'UTILITY' ? <><Zap className="w-3.5 h-3.5 text-amber-500 inline shrink-0" /> Công Ty Tiện Ích</> : cell.type === 'RAILROAD' ? <><Train className="w-3.5 h-3.5 text-cyan-600 inline shrink-0" /> Ga Tàu</> : <><Building2 className="w-3.5 h-3.5 text-emerald-600 inline shrink-0" /> Khu Đất</>}
-                      {colorLabel && <span className="ml-2 text-slate-400 truncate">· {colorLabel}</span>}
-                    </div>
-                    <div className="flex items-center gap-1 shrink-0 -mr-1">
-                      <button
-                        type="button"
-                        onClick={() => setIsModalMinimized(true)}
-                        title="Thu gọn để xem bàn cờ"
-                        className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-600 hover:text-slate-900 hover:bg-[#efe7d6] transition-colors cursor-pointer"
-                      >
-                        <Minimize2 className="w-4 h-4" />
-                      </button>
-                      {quickCloseHandler && (
-                        <button
-                          type="button"
-                          onClick={quickCloseHandler}
-                          title="Xác nhận và đóng lượt"
-                          className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-600 hover:text-slate-900 hover:bg-[#efe7d6] transition-colors cursor-pointer"
-                        >
-                          <X className="w-4 h-4" />
-                        </button>
-                      )}
-                    </div>
-                  </div>
                   <div className="font-display font-black text-2xl text-amber-600 drop-shadow-sm truncate">{cell.name}</div>
                 </div>
 
@@ -4757,9 +4709,7 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
                       : `Đang chờ ${currentTurnName} trả tiền...`}
                   </div>
                 )}
-              </div>
-            </div>
-          </div>
+          </GamePopupShell>
         );
       })()}
 
@@ -4826,42 +4776,31 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
         const mortgageValue = Math.floor((cell.price || 0) / 2);
 
         return (
-          <div
-            className="fixed inset-0 z-[140] flex items-center justify-center bg-slate-950/55 backdrop-blur-sm p-2 sm:p-4"
-            onClick={() => setInspectedCell(null)}
+          <GamePopupShell
+            title={
+              <span className="text-slate-500 font-bold text-xs uppercase tracking-widest flex items-center gap-1 min-w-0">
+                {cell.type === 'UTILITY' ? (
+                  <><Zap className="w-3.5 h-3.5 text-amber-500 inline shrink-0" /> Công Ty Tiện Ích</>
+                ) : cell.type === 'RAILROAD' ? (
+                  <><Train className="w-3.5 h-3.5 text-cyan-600 inline shrink-0" /> Ga Tàu</>
+                ) : cell.type === 'PROPERTY' ? (
+                  <><Building2 className="w-3.5 h-3.5 text-emerald-600 inline shrink-0" /> Khu Đất</>
+                ) : (
+                  <><Info className="w-3.5 h-3.5 text-sky-600 inline shrink-0" /> Ô Đặc Biệt</>
+                )}
+                {colorLabel && <span className="ml-2 text-slate-400 truncate">· {colorLabel}</span>}
+              </span>
+            }
+            zIndexClassName="z-[140]"
+            compact={isShortScreen}
+            onClose={() => setInspectedCell(null)}
+            closeTitle="Đóng (Esc)"
+            closeOnBackdropClick
+            bodyClassName={`${
+              isShortScreen ? 'p-4 space-y-3' : 'p-6 space-y-4'
+            } overflow-y-auto custom-scrollbar flex-1 min-h-0`}
           >
-            <div
-              className="bg-modal-tactile rounded-2xl max-w-sm w-full max-h-[calc(100dvh-16px)] flex flex-col overflow-hidden relative"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <div
-                className={`${
-                  isShortScreen ? 'p-4 space-y-3' : 'p-6 space-y-4'
-                } overflow-y-auto custom-scrollbar flex-1 min-h-0`}
-              >
                 <div>
-                  <div className="flex items-center justify-between gap-2 mb-1">
-                    <div className="text-slate-500 font-bold text-xs uppercase tracking-widest flex items-center gap-1 min-w-0">
-                      {cell.type === 'UTILITY' ? (
-                        <><Zap className="w-3.5 h-3.5 text-amber-500 inline shrink-0" /> Công Ty Tiện Ích</>
-                      ) : cell.type === 'RAILROAD' ? (
-                        <><Train className="w-3.5 h-3.5 text-cyan-600 inline shrink-0" /> Ga Tàu</>
-                      ) : cell.type === 'PROPERTY' ? (
-                        <><Building2 className="w-3.5 h-3.5 text-emerald-600 inline shrink-0" /> Khu Đất</>
-                      ) : (
-                        <><Info className="w-3.5 h-3.5 text-sky-600 inline shrink-0" /> Ô Đặc Biệt</>
-                      )}
-                      {colorLabel && <span className="ml-2 text-slate-400 truncate">· {colorLabel}</span>}
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setInspectedCell(null)}
-                      className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-600 hover:text-slate-900 hover:bg-[#efe7d6] transition-colors cursor-pointer shrink-0 -mr-1"
-                      title="Đóng (Esc)"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
-                  </div>
                   <div className="font-display font-black text-2xl text-amber-600">{cell.name}</div>
                 </div>
 
@@ -4954,9 +4893,7 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
                     {rentInfo.label || 'Ô sự kiện đặc biệt trên bàn cờ.'}
                   </div>
                 )}
-              </div>
-            </div>
-          </div>
+          </GamePopupShell>
         );
       })()}
 
@@ -5097,6 +5034,8 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
         negotiation={activeNegotiation}
         currentPlayerId={currentPlayerId}
         isSpectator={isSpectator}
+        hidden={isModalMinimized}
+        onMinimize={() => setIsModalMinimized(true)}
         onInitiateBuyout={() => {
           void socketService
             .initiateBuyout(testSessionId, currentPlayerId)
@@ -5142,6 +5081,8 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
           proposerName={voteEndData.proposerId}
           currentPlayerId={currentPlayerId}
           testSessionId={testSessionId}
+          hidden={isModalMinimized}
+          onMinimize={() => setIsModalMinimized(true)}
           onClose={() => {
             // Đóng modal ngay lập tức (optimistic)
             setVoteEndData(null);

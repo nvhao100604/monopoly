@@ -2,6 +2,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { GameEngineService } from '../engine/game-engine.service';
 import { TransactionLedgerService } from './transaction-ledger.service';
+import { TURN_TRANSITION_DELAY_MS } from './turn.service';
 import {
   BOARD_CELLS,
   CellType,
@@ -20,7 +21,12 @@ export class PropertyService {
     private readonly ledger: TransactionLedgerService,
   ) {}
 
-  async buyProperty(gameSessionId: string, playerId: string, position: number) {
+  async buyProperty(
+    gameSessionId: string,
+    playerId: string,
+    position: number,
+    fallbackNextTurnId?: string | null,
+  ) {
     const result = await this.prisma.$transaction(async (tx) => {
       const player = await tx.player.findUnique({ where: { id: playerId } });
       if (!player || player.gameSessionId !== gameSessionId) {
@@ -65,10 +71,62 @@ export class PropertyService {
         },
       });
 
+      // Chuyển luôn boardState sang WAITING_ROLL & gán nextTurnId ngay trong cùng transaction
+      // để tránh thừa 1 vòng Socket/DB END_TURN và ngăn syncGameStateFromServer mở lại modal mua đất.
+      let turnEnded = false;
+      let nextTurnId: string | null = null;
+      let transitionDelayMs = 0;
+
+      const boardState = tx.boardState?.findUnique
+        ? await tx.boardState.findUnique({ where: { gameSessionId } })
+        : null;
+
+      if (
+        boardState &&
+        boardState.state === 'WAITING_BUY' &&
+        (!boardState.currentTurnId || boardState.currentTurnId === playerId)
+      ) {
+        let pendingNextTurnId: string | null = null;
+        if (boardState.pendingActionData) {
+          try {
+            const parsed = JSON.parse(boardState.pendingActionData) as {
+              nextTurnId?: string | null;
+            };
+            if (typeof parsed.nextTurnId === 'string' && parsed.nextTurnId) {
+              pendingNextTurnId = parsed.nextTurnId;
+            }
+          } catch {
+            // ignore malformed JSON
+          }
+        }
+
+        const resolvedNextTurnId =
+          pendingNextTurnId ?? fallbackNextTurnId ?? null;
+        if (resolvedNextTurnId && tx.boardState?.update) {
+          await tx.boardState.update({
+            where: { gameSessionId },
+            data: {
+              currentTurnId: resolvedNextTurnId,
+              state: 'WAITING_ROLL',
+              pendingActionData: null,
+            },
+          });
+          const isSwitchingPlayer =
+            !boardState.currentTurnId ||
+            boardState.currentTurnId !== resolvedNextTurnId;
+          turnEnded = true;
+          nextTurnId = resolvedNextTurnId;
+          transitionDelayMs = isSwitchingPlayer ? TURN_TRANSITION_DELAY_MS : 0;
+        }
+      }
+
       return {
         player: updatedPlayer,
         property: newProp,
         auditPrice: cell.price,
+        turnEnded,
+        nextTurnId,
+        transitionDelayMs,
       };
     });
 
@@ -81,7 +139,13 @@ export class PropertyService {
       },
     ]);
 
-    return { player: result.player, property: result.property };
+    return {
+      player: result.player,
+      property: result.property,
+      turnEnded: result.turnEnded,
+      nextTurnId: result.nextTurnId,
+      transitionDelayMs: result.transitionDelayMs,
+    };
   }
 
   async upgradeProperty(

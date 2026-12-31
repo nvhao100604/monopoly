@@ -227,6 +227,9 @@
   - **Frontend**: `api.service.ts` & `lobby/page.tsx` lưu `access_token` mới vào `localStorage` sau khi đổi tên, thêm trạng thái `savingUsername` + `pendingUsernameSaveRef` và tự động lưu tên đang nhập dở trong `handleJoin` trước khi gọi `joinRoom` để tránh race condition hoặc bỏ sót thao tác bấm dấu tích.
 - [x] **Fix bug bấm Sẵn sàng không có gì xảy ra & thiếu bridge Socket.IO trong `socket.service.ts` (`apps/monopoly_fe`)**:
   - Bổ sung 6 listener còn thiếu trong `SocketService.connect()` (`PLAYER_READY_UPDATED`, `GAME_STARTED`, `BUYOUT_OFFER_AVAILABLE`, `BUYOUT_NEGOTIATION_UPDATED`, `BUYOUT_COMPLETED`, `BUYOUT_CANCELLED`) để forward sự kiện từ `this.socket.on(...)` sang `this.emitLocal(...)` cho `PhaserGame.tsx`. Verified FE `tsc --noEmit` & ESLint 0 lỗi.
+- [x] **Fix bug delay lâu sau khi mua đất & modal mua đất vẫn hiện cho mua tiếp (`apps/monopoly_be` + `apps/monopoly_fe`)**:
+  - **Backend**: `PropertyService.buyProperty` (`property.service.ts` + `property.service.spec.ts`) cập nhật nguyên tử luôn `boardState` từ `WAITING_BUY` → `WAITING_ROLL` với `nextTurnId` ngay trong cùng transaction; `GameGateway.handleBuyProperty` emit luôn `TURN_ENDED` ngay sau `PROPERTY_BOUGHT` (bỏ vòng Socket/DB `END_TURN` thứ 2); giảm `TURN_TRANSITION_DELAY_MS` từ `1000ms` xuống `400ms` (`turn.service.ts`). Verified **20/20 suites, 144/144 BE unit tests pass**.
+  - **Frontend**: `socket.service.ts` & `PhaserGame.tsx` thêm trạng thái `isBuyingProperty` khóa nút/hiển thị `"ĐANG MUA..."` tránh bấm đúp, không gửi `END_TURN` thừa khi server đã kết thúc lượt, đóng modal mua đất ngay khi nhận `PROPERTY_BOUGHT` cho cả phòng, chặn `syncGameStateFromServer` mở lại modal `BUY_PROPERTY` nếu ô đã có chủ, và sửa nhánh `handleTurnEnded` không cộng thêm delay khi `transitionDelayMs === 0` (đổ đôi).
 
 ## Sprint 5: Production Deployment & Polish
 - [x] Giai đoạn 1: Deploy Backend (Railway/Render) & cấu hình CORS.

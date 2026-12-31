@@ -214,18 +214,23 @@ class SocketService {
     gameSessionId: string,
     playerId: string,
     position: number,
-    onAck?: (ok: boolean, error?: string) => void,
+    onAck?: (ok: boolean, error?: string, turnEnded?: boolean) => void,
+    nextTurnId?: string | null,
   ) {
     if (!this.socket) return;
     this.socket.emit(
       'BUY_PROPERTY',
-      { gameSessionId, playerId, position },
-      (response?: { status?: string; message?: string }) => {
+      { gameSessionId, playerId, position, nextTurnId },
+      (response?: {
+        status?: string;
+        message?: string;
+        turnEnded?: boolean;
+      }) => {
         if (!onAck) return;
         if (response?.status === 'error') {
-          onAck(false, response.message);
+          onAck(false, response.message, false);
         } else {
-          onAck(true);
+          onAck(true, undefined, Boolean(response?.turnEnded));
         }
       },
     );

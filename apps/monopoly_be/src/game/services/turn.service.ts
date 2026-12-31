@@ -14,7 +14,7 @@ import {
   GameCard,
 } from '../constants/board.constant';
 
-export const TURN_TRANSITION_DELAY_MS = 1000;
+export const TURN_TRANSITION_DELAY_MS = 400;
 
 @Injectable()
 export class TurnService {

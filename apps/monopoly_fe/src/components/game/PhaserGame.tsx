@@ -141,6 +141,7 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
   const [pendingNextTurnId, setPendingNextTurnId] = useState<string | null>(null);
 
   const [currentLandedCell, setCurrentLandedCell] = useState<any>(null);
+  const [isBuyingProperty, setIsBuyingProperty] = useState(false);
   const [currentPropertyOwnerId, setCurrentPropertyOwnerId] = useState<string | null>(null);
   const [currentPropertyDetails, setCurrentPropertyDetails] = useState<any>(null);
   const [showPropertyDetails, setShowPropertyDetails] = useState(false);
@@ -748,11 +749,21 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
               setWaitingForAction(true);
 
               if (actionData.type === 'BUY_PROPERTY') {
-                const cell = bData.find((c: any) => c.position === actionData.position);
-                setCurrentLandedCell(cell ?? null);
-                setCurrentPropertyOwnerId(null);
-                setActiveCard(null);
-                setUtilityRollPending(null);
+                const alreadyOwned = nextPlayers.some((p: any) =>
+                  (p.properties || []).some(
+                    (pr: any) => pr.position === actionData.position,
+                  ),
+                );
+                if (alreadyOwned) {
+                  setCurrentLandedCell(null);
+                  setWaitingForAction(false);
+                } else {
+                  const cell = bData.find((c: any) => c.position === actionData.position);
+                  setCurrentLandedCell(cell ?? null);
+                  setCurrentPropertyOwnerId(null);
+                  setActiveCard(null);
+                  setUtilityRollPending(null);
+                }
               } else if (actionData.type === 'PAY_RENT') {
                 const ownerPlayer = nextPlayers.find(
                   (p: any) => p.id === actionData.ownerId,
@@ -1076,17 +1087,19 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
             : [...existingProps, { position: data.position, houses: 0, hotels: 0, isMortgaged: false }],
         };
       }));
-      // If I bought it (including from another open tab), add to my properties without duplicating & close buy modal
+      // If I bought it (including from another open tab), add to my properties without duplicating
       if (data.playerId === currentPlayerId) {
         setMyProperties(prev =>
           prev.some((pr) => pr.position === data.position)
             ? prev
             : [...prev, { position: data.position, houses: 0, hotels: 0, isMortgaged: false }],
         );
-        setCurrentLandedCell((prev: any) =>
-          prev?.position === data.position ? null : prev,
-        );
       }
+      // Đóng ngay modal mua đất tại vị trí vừa mua trên mọi màn hình (cả người mua lẫn đối thủ)
+      setIsBuyingProperty(false);
+      setCurrentLandedCell((prev: any) =>
+        prev?.position === data.position ? null : prev,
+      );
     };
 
     const handlePropertyUpgraded = (data: any) => {
@@ -1453,10 +1466,13 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
 
       setCurrentTurnId(data.nextTurnId);
       setIsPawnAnimating(false);
-      if (typeof data.transitionDelayMs === 'number' && data.transitionDelayMs > 0) {
-        triggerTurnTransitionDelay(data.transitionDelayMs);
+      setIsBuyingProperty(false);
+      if (typeof data.transitionDelayMs === 'number') {
+        if (data.transitionDelayMs > 0) {
+          triggerTurnTransitionDelay(data.transitionDelayMs);
+        }
       } else if (data.nextTurnId && data.nextTurnId === currentPlayerId) {
-        triggerTurnTransitionDelay(900);
+        triggerTurnTransitionDelay(400);
       }
       if (data.skippedOfflinePlayerId) {
         const skippedName =
@@ -2222,18 +2238,30 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
   };
 
   const handleBuyProperty = () => {
-    if (!currentTurnId || !currentLandedCell) return;
+    if (!currentTurnId || !currentLandedCell || isBuyingProperty) return;
+    setIsBuyingProperty(true);
     socketService.buyProperty(
       testSessionId,
       currentTurnId,
       currentLandedCell.position,
-      (ok, err) => {
+      (ok, err, turnEnded) => {
+        setIsBuyingProperty(false);
         if (ok) {
-          commitTurn();
+          if (turnEnded) {
+            setCurrentLandedCell(null);
+            setCurrentPropertyOwnerId(null);
+            setCurrentPropertyDetails(null);
+            setRentPaidThisTurn(0);
+            setWaitingForAction(false);
+            setPendingNextTurnId(null);
+          } else {
+            commitTurn();
+          }
         } else if (err) {
           pushEventLog(err, 'error');
         }
       },
+      pendingNextTurnId,
     );
   };
 
@@ -4615,12 +4643,12 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
                 {/* For sale */}
                 {isForSale && currentTurnId === currentPlayerId && !isSpectator && (
                   <div className="flex gap-3 pt-2">
-                    <button onClick={handleSkipProperty} className="btn-3d-base btn-3d-slate flex-1 py-3.5 text-sm">BỎ QUA</button>
+                    <button onClick={handleSkipProperty} disabled={isBuyingProperty} className="btn-3d-base btn-3d-slate flex-1 py-3.5 text-sm disabled:opacity-50">BỎ QUA</button>
                     <button
                       onClick={handleBuyProperty}
-                      disabled={currentTurnBalance < (cell.price ?? 0)}
-                      className="btn-3d-base btn-3d-emerald flex-1 py-3.5 text-sm flex items-center justify-center gap-1.5"
-                    >{currentTurnBalance < (cell.price ?? 0) ? 'KHÔNG ĐỦ TIỀN' : <><ShoppingCart className="w-4 h-4" /> MUA NGAY</>}</button>
+                      disabled={isBuyingProperty || currentTurnBalance < (cell.price ?? 0)}
+                      className="btn-3d-base btn-3d-emerald flex-1 py-3.5 text-sm flex items-center justify-center gap-1.5 disabled:opacity-60"
+                    >{isBuyingProperty ? 'ĐANG MUA...' : currentTurnBalance < (cell.price ?? 0) ? 'KHÔNG ĐỦ TIỀN' : <><ShoppingCart className="w-4 h-4" /> MUA NGAY</>}</button>
                   </div>
                 )}
                 {isForSale && (currentTurnId !== currentPlayerId || isSpectator) && (

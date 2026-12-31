@@ -359,15 +359,21 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
   async handleBuyProperty(
     @ConnectedSocket() client: Socket,
     @MessageBody()
-    payload: { gameSessionId: string; playerId: string; position: number },
+    payload: {
+      gameSessionId: string;
+      playerId: string;
+      position: number;
+      nextTurnId?: string | null;
+    },
   ) {
     try {
-      const { gameSessionId, playerId, position } = payload;
+      const { gameSessionId, playerId, position, nextTurnId } = payload;
 
       const result = await this.propertyService.buyProperty(
         gameSessionId,
         playerId,
         position,
+        nextTurnId,
       );
 
       this.server.to(gameSessionId).emit('PROPERTY_BOUGHT', {
@@ -376,7 +382,25 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
         newBalance: result.player.balance,
       });
 
-      return { status: 'success', event: 'BUY_PROPERTY' };
+      if (result.turnEnded && result.nextTurnId) {
+        if (result.transitionDelayMs > 0) {
+          this.turnService.setTurnTransitionLock(
+            gameSessionId,
+            result.transitionDelayMs,
+          );
+        }
+        this.emitTurnEnded(gameSessionId, {
+          nextTurnId: result.nextTurnId,
+          transitionDelayMs: result.transitionDelayMs,
+        });
+      }
+
+      return {
+        status: 'success',
+        event: 'BUY_PROPERTY',
+        turnEnded: result.turnEnded,
+        nextTurnId: result.nextTurnId,
+      };
     } catch (error: unknown) {
       return { status: 'error', message: getErrorMessage(error) };
     }

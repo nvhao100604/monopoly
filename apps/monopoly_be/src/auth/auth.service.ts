@@ -176,12 +176,32 @@ export class AuthService {
   }
 
   /**
-   * Đổi username hiển thị.
+   * Lấy thông tin mới nhất của user từ DB (tránh trả về username cũ từ JWT).
+   */
+  async getMe(
+    userId: string,
+  ): Promise<{ userId: string; email: string; username: string }> {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, email: true, username: true },
+    });
+    if (!user) {
+      throw new UnauthorizedException('Tài khoản không tồn tại');
+    }
+    return {
+      userId: user.id,
+      email: user.email,
+      username: user.username,
+    };
+  }
+
+  /**
+   * Đổi username hiển thị và cấp lại JWT mới chứa username đã cập nhật.
    */
   async updateUsername(
     userId: string,
     newUsername: string,
-  ): Promise<{ username: string }> {
+  ): Promise<{ username: string; access_token: string }> {
     const trimmed = newUsername.trim();
     if (!trimmed || trimmed.length < 2 || trimmed.length > 20) {
       throw new BadRequestException('Username phải từ 2-20 ký tự');
@@ -199,6 +219,12 @@ export class AuthService {
       data: { username: trimmed },
     });
 
-    return { username: updated.username };
+    const access_token = this.jwtService.sign({
+      sub: updated.id,
+      email: updated.email,
+      username: updated.username,
+    });
+
+    return { username: updated.username, access_token };
   }
 }

@@ -49,3 +49,81 @@ describe('AuthService.sweepExpiredOtps', () => {
     nowSpy.mockRestore();
   });
 });
+
+describe('AuthService.getMe & updateUsername', () => {
+  let service: AuthService;
+  let prisma: {
+    user: {
+      findUnique: jest.Mock;
+      update: jest.Mock;
+    };
+  };
+  let jwtService: { sign: jest.Mock };
+
+  beforeEach(async () => {
+    prisma = {
+      user: {
+        findUnique: jest.fn(),
+        update: jest.fn(),
+      },
+    };
+    jwtService = {
+      sign: jest.fn().mockReturnValue('fresh-jwt-token'),
+    };
+
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        AuthService,
+        { provide: PrismaService, useValue: prisma },
+        { provide: JwtService, useValue: jwtService },
+        {
+          provide: MailService,
+          useValue: { sendOtpEmail: jest.fn().mockResolvedValue(true) },
+        },
+      ],
+    }).compile();
+
+    service = module.get<AuthService>(AuthService);
+  });
+
+  it('getMe đọc username mới nhất từ DB thay vì dữ liệu JWT cũ', async () => {
+    prisma.user.findUnique.mockResolvedValue({
+      id: 'user-1',
+      email: 'player@example.com',
+      username: 'TenMoiNhat',
+    });
+
+    const result = await service.getMe('user-1');
+
+    expect(result).toEqual({
+      userId: 'user-1',
+      email: 'player@example.com',
+      username: 'TenMoiNhat',
+    });
+  });
+
+  it('updateUsername cập nhật DB và cấp lại access_token chứa username mới', async () => {
+    prisma.user.findUnique.mockResolvedValue(null);
+    prisma.user.update.mockResolvedValue({
+      id: 'user-1',
+      email: 'player@example.com',
+      username: 'TenMoi',
+    });
+
+    const result = await service.updateUsername('user-1', '  TenMoi  ');
+
+    expect(prisma.user.update).toHaveBeenCalledWith({
+      where: { id: 'user-1' },
+      data: { username: 'TenMoi' },
+    });
+    expect(jwtService.sign).toHaveBeenCalledWith({
+      sub: 'user-1',
+      email: 'player@example.com',
+      username: 'TenMoi',
+    });
+    expect(result).toEqual({
+      username: 'TenMoi',
+      access_token: 'fresh-jwt-token',
+    });
+  });
+});

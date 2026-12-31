@@ -214,13 +214,48 @@ export class RoomService {
         }
       }
 
+      const joinedCharType = normalizeCharacterType(player.characterType);
+
+      const hotRoom = this.stateStore?.getRoom(session.id);
+      if (hotRoom) {
+        const existingHot = hotRoom.players.get(player.id);
+        if (existingHot) {
+          existingHot.username = user.username;
+          existingHot.characterType = joinedCharType;
+          existingHot.role = player.role;
+        } else {
+          hotRoom.players.set(player.id, {
+            id: player.id,
+            userId: user.id,
+            username: user.username,
+            gameSessionId: session.id,
+            socketId: player.socketId ?? null,
+            connectionStatus: player.connectionStatus ?? 'ONLINE',
+            lastSeen:
+              player.lastSeen instanceof Date ? player.lastSeen : new Date(),
+            position: player.position ?? 0,
+            balance: player.balance ?? 1500,
+            isBankrupt: Boolean(player.isBankrupt),
+            role: player.role,
+            characterType: joinedCharType,
+            isReady: Boolean(player.isReady),
+            jailTurns: player.jailTurns ?? 0,
+            doublesCount: player.doublesCount ?? 0,
+            rollCount: player.rollCount ?? 0,
+            getOutOfJailFreeCards: player.getOutOfJailFreeCards ?? 0,
+            turnOrder: player.turnOrder ?? 999,
+          });
+        }
+        hotRoom.lastActivityAt = Date.now();
+      }
+
       return {
         sessionId: session.id,
         playerId: player.id,
         username: user.username,
         userId: user.id,
         role: player.role,
-        characterType: normalizeCharacterType(player.characterType),
+        characterType: joinedCharType,
       };
     });
   }
@@ -1045,10 +1080,19 @@ export class RoomService {
       },
     });
     if (!updated) return null;
+    const latestUsername = updated.user?.username ?? 'Người chơi';
+    const hotRoom = this.stateStore?.getRoom(updated.gameSessionId);
+    const hotPlayer = hotRoom?.players.get(updated.id);
+    if (hotPlayer) {
+      hotPlayer.username = latestUsername;
+      hotPlayer.socketId = socketId;
+      hotPlayer.connectionStatus = 'ONLINE';
+      hotPlayer.lastSeen = new Date();
+    }
     return {
       playerId: updated.id,
       gameSessionId: updated.gameSessionId,
-      username: updated.user?.username ?? 'Người chơi',
+      username: latestUsername,
       role: updated.role,
     };
   }

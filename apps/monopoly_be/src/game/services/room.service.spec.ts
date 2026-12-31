@@ -1,5 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { RoomService } from './room.service';
+import { RoomStateStore } from './room-state.store';
 import { PrismaService } from '../../prisma/prisma.service';
 
 describe('RoomService', () => {
@@ -601,6 +602,93 @@ describe('RoomService', () => {
           pendingActionData: null,
         },
       });
+    });
+  });
+
+  describe('joinRoom đồng bộ username mới nhất vào RoomStateStore', () => {
+    it('cập nhật username mới trong hot cache khi người chơi vào phòng đã được nạp trên RAM', async () => {
+      const store = new RoomStateStore(prisma as unknown as PrismaService);
+      store.hydrateFromDbRecord({
+        id: 'room-hot',
+        status: 'WAITING',
+        boardState: {
+          gameSessionId: 'room-hot',
+          currentTurnId: null,
+          state: 'WAITING_ROLL',
+          pendingActionData: null,
+          version: 1,
+          endGameVotes: [],
+        },
+        players: [
+          {
+            id: 'p1',
+            userId: 'u1',
+            gameSessionId: 'room-hot',
+            socketId: null,
+            connectionStatus: 'OFFLINE',
+            lastSeen: new Date(),
+            position: 0,
+            balance: 1500,
+            isBankrupt: false,
+            role: 'PLAYER',
+            characterType: 'male',
+            isReady: false,
+            jailTurns: 0,
+            doublesCount: 0,
+            rollCount: 0,
+            getOutOfJailFreeCards: 0,
+            turnOrder: 1,
+            user: { username: 'TenCu' },
+          },
+        ],
+        properties: [],
+      });
+
+      const roomServiceWithStore = new RoomService(
+        prisma as unknown as PrismaService,
+        store,
+      );
+
+      prisma.user.findUnique.mockResolvedValue({
+        id: 'u1',
+        username: 'TenMoiSauKhiDoi',
+      });
+      prisma.gameSession.findUnique.mockResolvedValue({
+        id: 'room-hot',
+        status: 'WAITING',
+      });
+      prisma.boardState.findUnique.mockResolvedValue({
+        gameSessionId: 'room-hot',
+        currentTurnId: null,
+        state: 'WAITING_ROLL',
+      });
+      prisma.player.findFirst.mockResolvedValue({
+        id: 'p1',
+        userId: 'u1',
+        gameSessionId: 'room-hot',
+        socketId: null,
+        connectionStatus: 'ONLINE',
+        lastSeen: new Date(),
+        position: 0,
+        balance: 1500,
+        isBankrupt: false,
+        role: 'PLAYER',
+        characterType: 'male',
+        isReady: false,
+        jailTurns: 0,
+        doublesCount: 0,
+        rollCount: 0,
+        getOutOfJailFreeCards: 0,
+        turnOrder: 1,
+      });
+      prisma.player.count.mockResolvedValue(0);
+
+      await roomServiceWithStore.joinRoom('TenCu', 'room-hot', 'u1', 'PLAYER');
+
+      const state = await roomServiceWithStore.getGameState('room-hot');
+      expect(state.players).toHaveLength(1);
+      expect(state.players[0].user?.username).toBe('TenMoiSauKhiDoi');
+      store.onModuleDestroy();
     });
   });
 });

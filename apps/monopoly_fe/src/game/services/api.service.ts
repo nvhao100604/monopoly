@@ -264,7 +264,9 @@ export const apiService = {
     return Array.isArray(data) ? data : [];
   },
 
-  async updateUsername(username: string): Promise<{ username: string }> {
+  async updateUsername(
+    username: string,
+  ): Promise<{ username: string; access_token?: string }> {
     const res = await fetchWithRetry(
       `${API_URL}/auth/me/username`,
       {
@@ -274,9 +276,11 @@ export const apiService = {
       },
       { retries: 2 },
     );
-    const data = await parseJsonSafe<{ username: string; message?: string }>(
-      res,
-    );
+    const data = await parseJsonSafe<{
+      username: string;
+      access_token?: string;
+      message?: string;
+    }>(res);
     if (!res.ok || !data?.username) {
       throw new ApiRequestError(
         extractErrorMessage(data, 'Không thể đổi tên'),

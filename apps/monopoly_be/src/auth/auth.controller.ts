@@ -56,12 +56,12 @@ export class AuthController {
 
   /**
    * GET /auth/me
-   * Cần JWT. Trả về thông tin user hiện tại.
+   * Cần JWT. Trả về thông tin user mới nhất từ DB.
    */
   @UseGuards(JwtAuthGuard)
   @Get('me')
-  getMe(@Request() req: AuthenticatedRequest) {
-    return req.user;
+  async getMe(@Request() req: AuthenticatedRequest) {
+    return this.authService.getMe(req.user.userId);
   }
 
   /**

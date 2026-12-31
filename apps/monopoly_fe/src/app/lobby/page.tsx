@@ -1,5 +1,5 @@
 'use client';
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { apiService, ApiRequestError } from '@/game/services/api.service';
 import type { CharacterType } from '@/game/services/socket.service';
@@ -78,6 +78,8 @@ export default function LobbyPage() {
   const [error, setError] = useState('');
   const [editingUsername, setEditingUsername] = useState(false);
   const [newUsername, setNewUsername] = useState('');
+  const [savingUsername, setSavingUsername] = useState(false);
+  const pendingUsernameSaveRef = useRef<Promise<boolean> | null>(null);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const {
     isTutorialOpen,
@@ -174,20 +176,49 @@ export default function LobbyPage() {
     router.replace('/auth');
   };
 
-  const handleUpdateUsername = async () => {
-    if (!newUsername.trim()) return;
-    try {
-      const result = await apiService.updateUsername(newUsername);
-      setUser((prev) => (prev ? { ...prev, username: result.username } : prev));
-      broadcastTabEvent({
-        type: 'USERNAME_UPDATED',
-        username: result.username,
-      });
+  const handleUpdateUsername = async (): Promise<boolean> => {
+    const trimmed = newUsername.trim();
+    if (!trimmed) return false;
+    if (user && trimmed === user.username) {
       setEditingUsername(false);
       setNewUsername('');
-    } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : String(err);
-      alert(message || 'Không thể đổi tên');
+      return true;
+    }
+
+    const savePromise = (async () => {
+      setSavingUsername(true);
+      setError('');
+      try {
+        const result = await apiService.updateUsername(trimmed);
+        if (result.access_token) {
+          localStorage.setItem('monopoly_jwt', result.access_token);
+        }
+        setUser((prev) =>
+          prev ? { ...prev, username: result.username } : prev,
+        );
+        broadcastTabEvent({
+          type: 'USERNAME_UPDATED',
+          username: result.username,
+        });
+        setEditingUsername(false);
+        setNewUsername('');
+        return true;
+      } catch (err: unknown) {
+        const message = err instanceof Error ? err.message : String(err);
+        setError(message || 'Không thể đổi tên');
+        return false;
+      } finally {
+        setSavingUsername(false);
+      }
+    })();
+
+    pendingUsernameSaveRef.current = savePromise;
+    try {
+      return await savePromise;
+    } finally {
+      if (pendingUsernameSaveRef.current === savePromise) {
+        pendingUsernameSaveRef.current = null;
+      }
     }
   };
 
@@ -195,6 +226,25 @@ export default function LobbyPage() {
     setLoading(true);
     setError('');
     try {
+      // Nếu đang lưu tên dở hoặc người chơi đã gõ tên mới nhưng chưa bấm dấu tích, lưu tên xong rồi mới vào phòng
+      if (pendingUsernameSaveRef.current) {
+        const saved = await pendingUsernameSaveRef.current;
+        if (!saved) {
+          setLoading(false);
+          return;
+        }
+      } else if (
+        editingUsername &&
+        newUsername.trim() &&
+        newUsername.trim() !== user?.username
+      ) {
+        const saved = await handleUpdateUsername();
+        if (!saved) {
+          setLoading(false);
+          return;
+        }
+      }
+
       const res = await apiService.joinRoom(
         roomId || undefined,
         role,
@@ -288,14 +338,18 @@ export default function LobbyPage() {
                   autoFocus
                 />
                 <button
-                  onClick={handleUpdateUsername}
-                  className="text-emerald-600 p-1 hover:text-emerald-700 transition-colors cursor-pointer"
+                  onClick={() => void handleUpdateUsername()}
+                  disabled={savingUsername}
+                  className="text-emerald-600 p-1 hover:text-emerald-700 disabled:opacity-50 transition-colors cursor-pointer"
+                  title="Lưu tên mới"
                 >
                   <Check className="w-4 h-4" />
                 </button>
                 <button
                   onClick={() => setEditingUsername(false)}
-                  className="text-slate-400 p-1 hover:text-slate-600 transition-colors cursor-pointer"
+                  disabled={savingUsername}
+                  className="text-slate-400 p-1 hover:text-slate-600 disabled:opacity-50 transition-colors cursor-pointer"
+                  title="Hủy"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -641,7 +695,7 @@ export default function LobbyPage() {
         <button
           id="join-player-btn"
           onClick={() => handleJoin('PLAYER')}
-          disabled={loading}
+          disabled={loading || savingUsername}
           className={`btn-3d-base btn-3d-emerald w-full gap-2 ${
             isMobileLandscape
               ? 'py-2.5 text-xs'
@@ -660,7 +714,7 @@ export default function LobbyPage() {
         <button
           id="join-spectator-btn"
           onClick={() => handleJoin('SPECTATOR')}
-          disabled={loading}
+          disabled={loading || savingUsername}
           className={`btn-3d-base btn-3d-gold w-full gap-2 ${
             isMobileLandscape
               ? 'py-2.5 text-xs'

@@ -130,7 +130,13 @@ class SocketService {
     this.socket.on('TALISMAN_TRIGGERED', (data) => this.emitLocal('TALISMAN_TRIGGERED', data));
     this.socket.on('ITEM_THROWN', (data) => this.emitLocal('ITEM_THROWN', data));
     this.socket.on('PLAYER_JOINED', (data) => this.emitLocal('PLAYER_JOINED', data));
+    this.socket.on('PLAYER_READY_UPDATED', (data) => this.emitLocal('PLAYER_READY_UPDATED', data));
+    this.socket.on('GAME_STARTED', (data) => this.emitLocal('GAME_STARTED', data));
     this.socket.on('PLAYER_CHARACTER_UPDATED', (data) => this.emitLocal('PLAYER_CHARACTER_UPDATED', data));
+    this.socket.on('BUYOUT_OFFER_AVAILABLE', (data) => this.emitLocal('BUYOUT_OFFER_AVAILABLE', data));
+    this.socket.on('BUYOUT_NEGOTIATION_UPDATED', (data) => this.emitLocal('BUYOUT_NEGOTIATION_UPDATED', data));
+    this.socket.on('BUYOUT_COMPLETED', (data) => this.emitLocal('BUYOUT_COMPLETED', data));
+    this.socket.on('BUYOUT_CANCELLED', (data) => this.emitLocal('BUYOUT_CANCELLED', data));
     this.socket.on('PLAYER_MOVED', (data) => this.emitLocal('PLAYER_MOVED', data));
     this.socket.on('PROPERTY_BOUGHT', (data) => this.emitLocal('PROPERTY_BOUGHT', data));
     this.socket.on('PROPERTY_UPGRADED', (data) => this.emitLocal('PROPERTY_UPGRADED', data));

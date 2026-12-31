@@ -123,6 +123,11 @@ class SocketService {
       this.emitLocal('SOCKET_CONNECTED', {});
     });
 
+    this.socket.on('disconnect', (reason) => {
+      console.warn('Disconnected from Game Socket Gateway:', reason);
+      this.emitLocal('SOCKET_DISCONNECTED', { reason });
+    });
+
     // Listeners for game events
     this.socket.on('CHAT_MESSAGE', (data) => this.emitLocal('CHAT_MESSAGE', data));
     this.socket.on('CHAT_TYPING', (data) => this.emitLocal('CHAT_TYPING', data));
@@ -158,6 +163,10 @@ class SocketService {
     this.socket.on('VOTE_END_UPDATED', (data) => this.emitLocal('VOTE_END_UPDATED', data));
     this.socket.on('VOTE_END_CANCELLED', (data) => this.emitLocal('VOTE_END_CANCELLED', data));
     this.socket.on('GAME_OVER', (data) => this.emitLocal('GAME_OVER', data));
+  }
+
+  isConnected(): boolean {
+    return Boolean(this.socket?.connected);
   }
 
   disconnect() {
@@ -202,8 +211,47 @@ class SocketService {
   }
 
   rollDice(gameSessionId: string, playerId: string) {
-    if (!this.socket) return;
-    this.socket.emit('ROLL_DICE', { gameSessionId, playerId }, (response: any) => {
+    if (!this.socket || !this.socket.connected) {
+      this.emitLocal(
+        'ROLL_ERROR',
+        'Mất kết nối máy chủ (server đang cập nhật). Vui lòng chờ kết nối lại rồi thử tung lại!',
+      );
+      return;
+    }
+
+    const sock = this.socket;
+    let settled = false;
+
+    const cleanup = () => {
+      clearTimeout(timer);
+      sock.off('disconnect', onDisconnect);
+    };
+
+    const fail = (message: string) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      this.emitLocal('ROLL_ERROR', message);
+    };
+
+    const onDisconnect = () => {
+      fail(
+        'Mất kết nối trong lúc tung xúc xắc (server đang khởi động lại). Đang tự đồng bộ lại bàn cờ...',
+      );
+    };
+
+    const timer = setTimeout(() => {
+      fail(
+        'Máy chủ phản hồi quá lâu khi tung xúc xắc. Đang đồng bộ lại trạng thái phòng...',
+      );
+    }, 10_000);
+
+    sock.once('disconnect', onDisconnect);
+
+    sock.emit('ROLL_DICE', { gameSessionId, playerId }, (response: any) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
       if (response && response.status === 'error') {
         this.emitLocal('ROLL_ERROR', response.message);
       }
@@ -217,8 +265,23 @@ class SocketService {
     onAck?: (ok: boolean, error?: string, turnEnded?: boolean) => void,
     nextTurnId?: string | null,
   ) {
-    if (!this.socket) return;
-    this.socket.emit(
+    if (!this.socket || !this.socket.connected) {
+      onAck?.(
+        false,
+        'Mất kết nối máy chủ (server đang cập nhật). Vui lòng thử lại sau giây lát!',
+        false,
+      );
+      return;
+    }
+    const sock = this.socket;
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      onAck?.(false, 'Máy chủ phản hồi quá lâu khi mua đất.', false);
+    }, 10_000);
+
+    sock.emit(
       'BUY_PROPERTY',
       { gameSessionId, playerId, position, nextTurnId },
       (response?: {
@@ -226,6 +289,9 @@ class SocketService {
         message?: string;
         turnEnded?: boolean;
       }) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
         if (!onAck) return;
         if (response?.status === 'error') {
           onAck(false, response.message, false);
@@ -240,18 +306,41 @@ class SocketService {
     gameSessionId: string,
     playerId: string,
     position: number,
-    onAck?: (ok: boolean, error?: string) => void,
+    onAck?: (ok: boolean, error?: string, turnEnded?: boolean) => void,
+    nextTurnId?: string | null,
   ) {
-    if (!this.socket) return;
-    this.socket.emit(
+    if (!this.socket || !this.socket.connected) {
+      onAck?.(
+        false,
+        'Mất kết nối máy chủ (server đang cập nhật). Vui lòng thử lại sau giây lát!',
+        false,
+      );
+      return;
+    }
+    const sock = this.socket;
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      onAck?.(false, 'Máy chủ phản hồi quá lâu khi xây nhà.', false);
+    }, 10_000);
+
+    sock.emit(
       'UPGRADE_PROPERTY',
-      { gameSessionId, playerId, position },
-      (response?: { status?: string; message?: string }) => {
+      { gameSessionId, playerId, position, nextTurnId },
+      (response?: {
+        status?: string;
+        message?: string;
+        turnEnded?: boolean;
+      }) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
         if (!onAck) return;
         if (response?.status === 'error') {
-          onAck(false, response.message);
+          onAck(false, response.message, false);
         } else {
-          onAck(true);
+          onAck(true, undefined, Boolean(response?.turnEnded));
         }
       },
     );

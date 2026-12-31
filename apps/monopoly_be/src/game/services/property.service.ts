@@ -152,6 +152,7 @@ export class PropertyService {
     gameSessionId: string,
     playerId: string,
     position: number,
+    fallbackNextTurnId?: string | null,
   ) {
     const result = await this.prisma.$transaction(async (tx) => {
       const player = await tx.player.findUnique({ where: { id: playerId } });
@@ -164,12 +165,56 @@ export class PropertyService {
         throw new Error('Chỉ có thể xây nhà trên ô Đất Thường');
       }
 
+      const boardState = tx.boardState?.findUnique
+        ? await tx.boardState.findUnique({ where: { gameSessionId } })
+        : null;
+
+      let pendingNextTurnId: string | null = null;
+      if (boardState) {
+        if (boardState.currentTurnId && boardState.currentTurnId !== playerId) {
+          throw new Error('Không phải lượt của bạn');
+        }
+        if (boardState.state !== 'WAITING_UPGRADE') {
+          throw new Error(
+            'Chỉ có thể xây tối đa 1 nhà mỗi lần dừng chân tại ô đất của mình',
+          );
+        }
+        if (boardState.pendingActionData) {
+          try {
+            const parsed = JSON.parse(boardState.pendingActionData) as {
+              position?: number;
+              nextTurnId?: string | null;
+            };
+            if (
+              typeof parsed.position === 'number' &&
+              parsed.position !== position
+            ) {
+              throw new Error('Bạn chỉ có thể xây nhà tại ô đất đang đứng');
+            }
+            if (typeof parsed.nextTurnId === 'string' && parsed.nextTurnId) {
+              pendingNextTurnId = parsed.nextTurnId;
+            }
+          } catch (err) {
+            if (
+              err instanceof Error &&
+              err.message === 'Bạn chỉ có thể xây nhà tại ô đất đang đứng'
+            ) {
+              throw err;
+            }
+          }
+        }
+      }
+
       const prop = await tx.property.findUnique({
         where: { gameSessionId_position: { gameSessionId, position } },
       });
 
       if (!prop || prop.ownerId !== playerId) {
         throw new Error('Bạn không sở hữu khu đất này');
+      }
+
+      if (prop.isMortgaged) {
+        throw new Error('Không thể xây nhà trên khu đất đang thế chấp');
       }
 
       if (prop.hotels >= 1) {
@@ -201,10 +246,39 @@ export class PropertyService {
         data: { houses: newHouses, hotels: newHotels },
       });
 
+      // Chuyển luôn boardState sang WAITING_ROLL trong cùng transaction để chặn xây nhà liên tục
+      let turnEnded = false;
+      let nextTurnId: string | null = null;
+      let transitionDelayMs = 0;
+
+      if (boardState && tx.boardState?.update) {
+        const resolvedNextTurnId =
+          pendingNextTurnId ?? fallbackNextTurnId ?? null;
+        if (resolvedNextTurnId) {
+          await tx.boardState.update({
+            where: { gameSessionId },
+            data: {
+              currentTurnId: resolvedNextTurnId,
+              state: 'WAITING_ROLL',
+              pendingActionData: null,
+            },
+          });
+          const isSwitchingPlayer =
+            !boardState.currentTurnId ||
+            boardState.currentTurnId !== resolvedNextTurnId;
+          turnEnded = true;
+          nextTurnId = resolvedNextTurnId;
+          transitionDelayMs = isSwitchingPlayer ? TURN_TRANSITION_DELAY_MS : 0;
+        }
+      }
+
       return {
         player: updatedPlayer,
         property: updatedProp,
         auditCost: upgradeCost,
+        turnEnded,
+        nextTurnId,
+        transitionDelayMs,
       };
     });
 
@@ -217,7 +291,13 @@ export class PropertyService {
       },
     ]);
 
-    return { player: result.player, property: result.property };
+    return {
+      player: result.player,
+      property: result.property,
+      turnEnded: result.turnEnded,
+      nextTurnId: result.nextTurnId,
+      transitionDelayMs: result.transitionDelayMs,
+    };
   }
 
   async payRent(gameSessionId: string, playerId: string, position: number) {

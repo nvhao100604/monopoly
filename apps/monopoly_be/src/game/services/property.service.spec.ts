@@ -201,6 +201,52 @@ describe('PropertyService', () => {
         },
       ]);
     });
+
+    it('chặn xây nhà liên tục khi boardState không còn ở WAITING_UPGRADE', async () => {
+      tx.boardState.findUnique.mockResolvedValue({
+        gameSessionId,
+        currentTurnId: playerId,
+        state: 'WAITING_ROLL',
+        pendingActionData: null,
+      });
+
+      await expect(
+        service.upgradeProperty(gameSessionId, playerId, position),
+      ).rejects.toThrow('Chỉ có thể xây tối đa 1 nhà');
+      expect(tx.property.update).not.toHaveBeenCalled();
+    });
+
+    it('chuyển luôn boardState từ WAITING_UPGRADE sang WAITING_ROLL trong cùng transaction sau khi xây 1 nhà', async () => {
+      tx.boardState.findUnique.mockResolvedValue({
+        gameSessionId,
+        currentTurnId: playerId,
+        state: 'WAITING_UPGRADE',
+        pendingActionData: JSON.stringify({
+          type: 'UPGRADE_PROPERTY',
+          position,
+          nextTurnId: 'player-2',
+        }),
+      });
+      tx.boardState.update.mockResolvedValue({});
+
+      const result = await service.upgradeProperty(
+        gameSessionId,
+        playerId,
+        position,
+      );
+
+      expect(tx.boardState.update).toHaveBeenCalledWith({
+        where: { gameSessionId },
+        data: {
+          currentTurnId: 'player-2',
+          state: 'WAITING_ROLL',
+          pendingActionData: null,
+        },
+      });
+      expect(result.turnEnded).toBe(true);
+      expect(result.nextTurnId).toBe('player-2');
+      expect(result.transitionDelayMs).toBeGreaterThan(0);
+    });
   });
 
   describe('payRent', () => {

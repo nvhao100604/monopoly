@@ -142,6 +142,7 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
 
   const [currentLandedCell, setCurrentLandedCell] = useState<any>(null);
   const [isBuyingProperty, setIsBuyingProperty] = useState(false);
+  const [isUpgradingProperty, setIsUpgradingProperty] = useState(false);
   const [currentPropertyOwnerId, setCurrentPropertyOwnerId] = useState<string | null>(null);
   const [currentPropertyDetails, setCurrentPropertyDetails] = useState<any>(null);
   const [showPropertyDetails, setShowPropertyDetails] = useState(false);
@@ -928,10 +929,25 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
     syncAuxRealtimeBuffers();
 
     const handleSocketConnected = () => {
-      socketService.joinRoom(testSessionId, currentPlayerId);
-      triggerThrottledResync();
+      setIsRolling(false);
+      setIsBuyingProperty(false);
+      setIsUpgradingProperty(false);
+      socketService.joinRoom(testSessionId, currentPlayerId, role);
+      lastServerSyncAtRef.current = Date.now();
+      void syncGameStateFromServer();
+      syncAuxRealtimeBuffers();
+    };
+    const handleSocketDisconnected = () => {
+      setIsRolling(false);
+      setIsBuyingProperty(false);
+      setIsUpgradingProperty(false);
+      pushEventLog(
+        'Mất kết nối máy chủ (có thể đang cập nhật). Đang tự động kết nối lại...',
+        'warning',
+      );
     };
     socketService.on('SOCKET_CONNECTED', handleSocketConnected);
+    socketService.on('SOCKET_DISCONNECTED', handleSocketDisconnected);
 
     // Khi người chơi mở 2 tab cùng lúc rồi chuyển qua lại giữa các tab, tự đồng bộ lại toàn bộ state
     const handleVisibilityOrFocus = () => {
@@ -967,13 +983,14 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
 
     return () => {
       socketService.off('SOCKET_CONNECTED', handleSocketConnected);
+      socketService.off('SOCKET_DISCONNECTED', handleSocketDisconnected);
       document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
       window.removeEventListener('focus', handleVisibilityOrFocus);
       window.removeEventListener('storage', handleLogStorageSync);
       unsubscribeTab();
       socketService.disconnect();
     };
-  }, [testSessionId, currentPlayerId, logStorageKey, syncGameStateFromServer]);
+  }, [testSessionId, currentPlayerId, role, logStorageKey, syncGameStateFromServer, pushEventLog]);
 
   useEffect(() => {
     const handlePlayerMoved = (data: any) => {
@@ -1122,6 +1139,11 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
       if (data.playerId === currentPlayerId) {
         setMyProperties(prev => prev.map(prop => prop.position === data.position ? { ...prop, houses: data.propertyDetails.houses, hotels: data.propertyDetails.hotels } : prop));
       }
+      // Đóng ngay modal xây nhà sau khi đã nâng cấp 1 nhà trong lượt (tránh xây liên tục)
+      setIsUpgradingProperty(false);
+      setCurrentLandedCell((prev: any) =>
+        prev?.position === data.position ? null : prev,
+      );
     };
 
     const handleJailFinePaid = (data: any) => {
@@ -1467,6 +1489,7 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
       setCurrentTurnId(data.nextTurnId);
       setIsPawnAnimating(false);
       setIsBuyingProperty(false);
+      setIsUpgradingProperty(false);
       if (typeof data.transitionDelayMs === 'number') {
         if (data.transitionDelayMs > 0) {
           triggerTurnTransitionDelay(data.transitionDelayMs);
@@ -2282,18 +2305,30 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
   };
 
   const handleUpgradeProperty = () => {
-    if (!currentTurnId || !currentLandedCell) return;
+    if (!currentTurnId || !currentLandedCell || isUpgradingProperty) return;
+    setIsUpgradingProperty(true);
     socketService.upgradeProperty(
       testSessionId,
       currentTurnId,
       currentLandedCell.position,
-      (ok, err) => {
+      (ok, err, turnEnded) => {
+        setIsUpgradingProperty(false);
         if (ok) {
-          commitTurn();
+          if (turnEnded) {
+            setCurrentLandedCell(null);
+            setCurrentPropertyOwnerId(null);
+            setCurrentPropertyDetails(null);
+            setRentPaidThisTurn(0);
+            setWaitingForAction(false);
+            setPendingNextTurnId(null);
+          } else {
+            commitTurn();
+          }
         } else if (err) {
           pushEventLog(err, 'error');
         }
       },
+      pendingNextTurnId,
     );
   };
 
@@ -4677,9 +4712,9 @@ export default function PhaserGame({ sessionId, playerId, role = 'PLAYER' }: { s
                     </div>
                   ) : (
                     <div className="flex gap-3 pt-2">
-                      <button onClick={handleSkipUpgrade} className="btn-3d-base btn-3d-slate flex-1 py-3.5 text-sm">BỎ QUA</button>
-                      <button onClick={handleUpgradeProperty} disabled={currentTurnBalance < (cell.housePrice || 50) || (details?.hotels || 0) > 0} className="btn-3d-base btn-3d-gold flex-1 py-3.5 text-sm flex items-center justify-center gap-1 font-bold">
-                        {(details?.hotels || 0) > 0 ? 'ĐÃ TỐI ĐA' : currentTurnBalance < (cell.housePrice || 50) ? 'KHÔNG ĐỦ TIỀN' : <><Home className="w-4 h-4 inline" /> XÂY NHÀ</>}
+                      <button onClick={handleSkipUpgrade} disabled={isUpgradingProperty} className="btn-3d-base btn-3d-slate flex-1 py-3.5 text-sm disabled:opacity-50">BỎ QUA</button>
+                      <button onClick={handleUpgradeProperty} disabled={isUpgradingProperty || currentTurnBalance < (cell.housePrice || 50) || (details?.hotels || 0) > 0} className="btn-3d-base btn-3d-gold flex-1 py-3.5 text-sm flex items-center justify-center gap-1 font-bold disabled:opacity-60">
+                        {isUpgradingProperty ? 'ĐANG XÂY...' : (details?.hotels || 0) > 0 ? 'ĐÃ TỐI ĐA' : currentTurnBalance < (cell.housePrice || 50) ? 'KHÔNG ĐỦ TIỀN' : <><Home className="w-4 h-4 inline" /> XÂY NHÀ</>}
                       </button>
                     </div>
                   )
